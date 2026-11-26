@@ -60,7 +60,7 @@ if (!dir.exists(rawdir)) {
   dir.create(rawdir)
 }
 logger.start("Saving Archr peak regions...")
-ap_ha <- ArchR::loadArchRProject("/icbb/projects/igunduz/archr_project_011023/", force = T, showLogo = F)
+ap_ha <- ArchR::loadArchRProject("/icbb/projects/igunduz/archr_projects/icbb/projects/igunduz/archr_project_011023/", force = T, showLogo = F)
 regGr <- ArchR::getPeakSet(ap_ha)
 saveRDS(regGr, paste0(rawdir, "regionsGR.rds"))
 logger.completed()

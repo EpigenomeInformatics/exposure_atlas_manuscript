@@ -23,10 +23,10 @@ suppressPackageStartupMessages({
   library(dplyr)
 })
 set.seed(12) # set seed
-# outputDir <- "/icbb/projects/igunduz/archr_project_011023/"
+# outputDir <- "/icbb/projects/igunduz/archr_projects/icbb/projects/igunduz/archr_project_011023/"
 
 logger.start("Loading ATAC data")
-project <- ArchR::loadArchRProject("/icbb/projects/igunduz/archr_project_011023", showLogo = FALSE)
+project <- ArchR::loadArchRProject("/icbb/projects/igunduz/archr_projects/icbb/projects/igunduz/archr_project_011023/", showLogo = FALSE)
 # project <- ArchR::loadArchRProject(outputDir, force = T,showLogo=FALSE)
 methDir <- "/icbb/projects/igunduz/DARPA_analysis/artemis_031023/"
 

@@ -17,7 +17,7 @@ addArchRThreads(threads = 30) # set the cores
 addArchRGenome("hg38") # set the reference genome
 
 ## Load and subset the ArchR project
-outputDir <- "/icbb/projects/igunduz/archr_project_011023/"
+outputDir <- "/icbb/projects/igunduz/archr_projects/icbb/projects/igunduz/archr_project_011023/"
 
 # load the project and cell annotation table
 project <- ArchR::loadArchRProject(outputDir, showLogo = FALSE)

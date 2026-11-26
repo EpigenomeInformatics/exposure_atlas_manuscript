@@ -7,7 +7,7 @@
 #####################################################################
 
 set.seed(12) # set seed
-outputDir <- "/icbb/projects/igunduz/archr_project_011023/"
+outputDir <- "/icbb/projects/igunduz/archr_projects/icbb/projects/igunduz/archr_project_011023/"
 
 # load libraries
 suppressPackageStartupMessages({

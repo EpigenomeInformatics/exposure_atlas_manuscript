@@ -14,7 +14,7 @@ suppressPackageStartupMessages({
 set.seed(12) # set seed
 source("/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/utils/archr_utils.R")
 source("/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/utils/helpers.R")
-outputDir <- "/icbb/projects/igunduz/archr_project_011023"
+outputDir <- "/icbb/projects/igunduz/archr_projects/icbb/projects/igunduz/archr_project_011023/"
 project <- loadArchRProjectForce(outputDir, force = TRUE)
 
 # read the sample annotation

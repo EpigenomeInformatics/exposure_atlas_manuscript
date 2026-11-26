@@ -34,7 +34,7 @@ idx <- BiocGenerics::which(project$Sample %in% ba_cells$Sample)
 
 # extract the cells of the samples
 cellsSample <- project$cellNames[idx]
-outputDir <- "/icbb/projects/igunduz/archr_project_011023/"
+outputDir <- "/icbb/projects/igunduz/archr_projects/icbb/projects/igunduz/archr_project_011023/"
 
 # subset the project to directory
 project <- ArchR::subsetArchRProject(project,
