@@ -56,11 +56,12 @@ targets <- list(
 )
 
 ## ---- diffTab lookup ---------------------------------------------------------
+# "diffTab_<i>_" only: "diffTab.*" also caught diffTabChromVar_*, which sort() puts first in a C locale
 list_diff_tabs <- function(dir) {
-  f <- list.files(dir, pattern = "diffTab.*archrPeaks.*\\.tsv$",
+  f <- list.files(dir, pattern = "^diffTab_[0-9]+_archrPeaks.*\\.tsv$",
     recursive = TRUE, full.names = TRUE)
   if (length(f) == 0) {
-    f <- list.files(dir, pattern = "diffTab.*\\.tsv$",
+    f <- list.files(dir, pattern = "^diffTab_[0-9]+_.*\\.tsv$",
       recursive = TRUE, full.names = TRUE)
   }
   sort(f)

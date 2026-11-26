@@ -88,7 +88,8 @@ if (all(is.na(donor_sex$Donor_ID))) {
 
 ## ---- 1. Per-sample QC metrics from the ArchR project ------------------------
 archr_dir <- "/icbb/projects/igunduz/archr_projects/icbb/projects/igunduz/archr_project_011023/"
-project <- ArchR::loadArchRProject(archr_dir, showLogo = FALSE)
+source("/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/utils/archr_utils.R")  # loadArchRProjectForce: missing GroupCoverages
+project <- loadArchRProjectForce(archr_dir)
 
 qc_by_sample <- getCellColData(project,
   select = c("Sample", "TSSEnrichment", "nFrags", "FRIP")
@@ -265,12 +266,13 @@ run_adjusted <- function(anaDir_existing, cell, comp, extra_adj = character(0),
 ## ---- 2b. Compare an adjusted run against its unadjusted counterpart ---------
 # Split out so a cached fit can be summarised without refitting.
 compare_adjusted <- function(anaDir_existing, cell, comp, ana_adj, set_name) {
+  # "diffTab_<i>_" only: "diffTab.*" also caught diffTabChromVar_*, which sort() puts first in a C locale
   read_diff <- function(dir) {
-    f <- list.files(dir, pattern = "diffTab.*archrPeaks.*\\.tsv$",
+    f <- list.files(dir, pattern = "^diffTab_[0-9]+_archrPeaks.*\\.tsv$",
       recursive = TRUE, full.names = TRUE
     )
     if (length(f) == 0) {
-      f <- list.files(dir, pattern = "diffTab.*\\.tsv$", recursive = TRUE, full.names = TRUE)
+      f <- list.files(dir, pattern = "^diffTab_[0-9]+_.*\\.tsv$", recursive = TRUE, full.names = TRUE)
     }
     stopifnot(length(f) >= 1)
     dm <- read.delim(f[1])
@@ -287,10 +289,10 @@ compare_adjusted <- function(anaDir_existing, cell, comp, ana_adj, set_name) {
   # pick the comparison by group labels in the filename, else by row index
   ddir <- file.path(anaDir_existing, cell, "reports", "differential_data")
   unadj_all <- sort(list.files(ddir,
-    pattern = "diffTab.*archrPeaks.*\\.tsv$", full.names = TRUE
+    pattern = "^diffTab_[0-9]+_archrPeaks.*\\.tsv$", full.names = TRUE
   ))
   if (length(unadj_all) == 0) {
-    unadj_all <- sort(list.files(ddir, pattern = "diffTab.*\\.tsv$", full.names = TRUE))
+    unadj_all <- sort(list.files(ddir, pattern = "^diffTab_[0-9]+_.*\\.tsv$", full.names = TRUE))
   }
   stopifnot(length(unadj_all) >= 1)
   want <- sub(" \\[.*", "", comp)

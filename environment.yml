@@ -1,8 +1,18 @@
 # conda env create -f environment.yml && conda activate echo
-# Then install the two GitHub-only packages:
+# Then install the GitHub-only packages (ChrAccR needs muLogR + muRtools first):
 #   Rscript -e 'remotes::install_github("GreenleafLab/ArchR", ref="master", repos=BiocManager::repositories(), upgrade="never")'
 #   Rscript -e 'ArchR::installExtraPackages()'
 #   Rscript -e 'remotes::install_github("immunogenomics/presto", upgrade="never")'
+#   Rscript -e 'remotes::install_github("GreenleafLab/chromVARmotifs", upgrade="never")'
+#   Rscript -e 'remotes::install_github(c("demuellae/muLogR", "demuellae/muRtools"), upgrade="never")'
+#   Rscript -e 'remotes::install_github("demuellae/muReportR", upgrade="never")'
+#   Rscript -e 'remotes::install_github("EpigenomeInformatics/ChrAccR", dependencies=NA, upgrade="never", repos=BiocManager::repositories())'
+#   Rscript -e 'remotes::install_github("EpigenomeInformatics/ChrAccRex", upgrade="never")'  # after ChrAccR: they depend on each other
+# Lab packages, from their local source: methylTFR, methylTFRAnnotationHg38
+#   (/icbb/projects/share/annotations/methylTFRAnnotationHg38), artemis, rescueR
+#   R CMD INSTALL <package source dir>
+# Add packages later from inside R (BiocManager::install(..., update = FALSE)), not with
+# `conda install`: a conda re-solve can bump r-base and drop the GitHub packages above.
 
 name: echo
 
@@ -83,6 +93,47 @@ dependencies:
   - bioconductor-org.hs.eg.db
   - bioconductor-jaspar2020
 
+  # plotting / tables used across src/ and utils/
+  - r-ggpubr
+  - r-patchwork
+  - r-cowplot
+  - r-circlize
+  - r-venndiagram
+  - r-factoextra
+  - r-ggfortify
+  - r-rcolorbrewer
+  - r-forcats
+  - r-readr
+  - r-tibble
+  - r-purrr
+  - r-dtplyr
+  - r-rlist
+  - r-r.utils
+  - r-assertthat
+  - r-logger
+  - r-kit
+  - r-arrow
+  - r-mclust
+  - r-clue
+  - r-irlba
+  - r-fnn
+  - r-doparallel
+
+  # ChrAccR / LOLA / RnBeads / GO / miloR (07_*, 08_*, 11_*, 12b_*, src/meth)
+  - bioconductor-lola
+  - bioconductor-rnbeads
+  - bioconductor-singlecellexperiment
+  - bioconductor-delayedarray
+  - bioconductor-delayedmatrixstats
+  - bioconductor-hdf5array
+  - bioconductor-jaspar2018
+  - bioconductor-seqlogo
+  - bioconductor-biomart
+  - bioconductor-clusterprofiler
+  - bioconductor-dose
+  - bioconductor-enrichplot
+  - bioconductor-milor
+
   # GitHub installers
   - r-remotes
   - r-biocmanager
@@ -100,5 +151,5 @@ dependencies:
   - openssl
 
   # optional
-  # - bioconductor-milor  # 12b_milo_hiv.R
   # - r-shiny             # ArchRBrowser
+  # jmuOutlier (12_one_vs_other.R) is CRAN-only: install.packages("jmuOutlier")

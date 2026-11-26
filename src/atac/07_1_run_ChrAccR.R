@@ -12,18 +12,26 @@ suppressPackageStartupMessages({
   library(dplyr)
 })
 set.seed(12) # set seed
+source("/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/utils/archr_utils.R")
+source("/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/utils/helpers.R")
 outputDir <- "/icbb/projects/igunduz/archr_project_011023"
-project <- ArchR::loadArchRProject(outputDir, force = T)
+project <- loadArchRProjectForce(outputDir, force = TRUE)
 
 # read the sample annotation
 sampleannot <- read.delim("/icbb/projects/igunduz/sampleannot.tsv") %>%
   dplyr::filter(!sample_exposure_group %in% c("C19_mild", "C19_mod", "C19_sev", "C19_ctrl"))
 sampleannot$fragmentFiles <- gsub(x = sampleannot$fragmentFiles, pattern = ".bed", replacement = ".tsv.gz")
+# hiv1/10/11/12 stage fix (utils/helpers.R); sample IDs rebuilt so they carry the right stage
+sampleannot <- fix_hiv_labels(sampleannot, sample_col = "fragmentFiles", id_col = "sampleIdCol")
+message(nrow(sampleannot), " samples (HIV, Influenza, OP)")
+print(table(sampleannot$sample_exposure_group))
 
 # set directory for the output
 outputDir <- "/icbb/projects/igunduz/DARPA_analysis/BedFiles_final/"
+# new dated folder; the existing ChrAccRuns_2023-10-02 run is left untouched
 rundir <- paste0("/icbb/projects/igunduz/DARPA_analysis/chracchr_run_011023/ChrAccRuns_", Sys.Date(), "/")
 if (!dir.exists(rundir)) dir.create(rundir)
+message("rundir: ", rundir)
 
 # set the cell types and the comparisons
 cells <- c("Mono_CD14", "NK_CD16", "T_mem_CD8", "T_mem_CD4", "T_naive", "T_mix", "T_naive", "Mono_CD16", "T_mait")

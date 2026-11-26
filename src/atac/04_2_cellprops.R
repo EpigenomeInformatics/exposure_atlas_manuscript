@@ -17,6 +17,7 @@ suppressPackageStartupMessages({
 set.seed(12)
 
 source("/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/utils/archr_utils.R")
+source("/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/utils/helpers.R")
 outputDir <- "/icbb/projects/igunduz/archr_projects/icbb/projects/igunduz/archr_project_011023/"
 # loadArchRProject() fails on missing GroupCoverages; fall back to a lenient load
 project <- loadArchRProjectForce(outputDir)
@@ -29,6 +30,7 @@ if (!dir.exists(fig_dir)) {
 # Convert `project@cellColData` to a data frame and filter out unnecessary groups
 cell_data <- as.data.frame(project@cellColData) %>%
   dplyr::filter(!sample_exposure_group %in% c("BA_na", "BA_vac")) %>%
+  fix_hiv_labels(sample_col = "Sample") %>%  # hiv1/10/11/12 stage fix (utils/helpers.R)
   dplyr::mutate(NewSample = paste0(sample_exposure_group, "_", Sample))
 
 # Define variables for grouping and coloring
@@ -171,20 +173,35 @@ message("Significant cell-type composition changes (Bonferroni p_adj < 0.05):")
 print(subset(prop_test_df, p_adj < 0.05))
 
 #####################################################################
-# OP sensitivity: samples sharing recorded age + sex may be repeats of one person.
-# Average proportions within age x sex x exposure-group blocks, rerun the OP tests.
-# Samples without age/sex stay as their own block. Bonferroni over the same family as above.
+# OP sensitivity (R1, 1a): several OP samples are repeat time points of one person.
+# Average proportions within subject x exposure-group blocks, rerun the OP tests.
+# Subject, sex and age come from the snmC annotation (op_subject in utils/helpers.R); the
+# Table S1 sex was copied wrongly for 15 samples. Samples without a snmC record stay as their own block.
+# Bonferroni over the same family as above.
 #####################################################################
 repo_dir   <- "/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript"
 suppTables <- file.path(repo_dir, "sample_annots/All_Supplementary_Tables_updated.xlsx")
 if (!file.exists(suppTables)) {
   suppTables <- file.path(repo_dir, "sample_annots/All_Supplementary_Tables.xlsx")
 }
-stopifnot(file.exists(suppTables))
+allc_annot <- file.path(repo_dir, "sample_annots/allc_full_sampleannot_290823.tsv")
+sex_csv    <- file.path(repo_dir, "figures/sex_prediction_metrics.csv")
+stopifnot(file.exists(suppTables), file.exists(allc_annot), file.exists(sex_csv))
 
 op_meta <- readxl::read_excel(suppTables, sheet = "Table S1") %>%
   dplyr::filter(exposure_type == "OP") %>%
-  dplyr::transmute(Sample = arrow_name, Age = as.numeric(Age), Sex = as.character(Sex))
+  dplyr::transmute(Sample = arrow_name, Age_S1 = as.numeric(Age), Sex_S1 = as.character(Sex))
+op_meta <- dplyr::bind_cols(op_meta, op_subject_meta(op_meta$Sample, allc_annot)) %>%
+  dplyr::left_join(read.csv(sex_csv, stringsAsFactors = FALSE) %>%
+                     dplyr::select(Sample, Sex_predicted), by = "Sample")
+# ages in Table S1 already came from the snmC annotation; sex is what was copied wrongly
+stopifnot(identical(op_meta$Age_S1, op_meta$Age))
+message(sprintf("OP: %d of %d samples matched to %d snmC subjects",
+                sum(!is.na(op_meta$subject)), nrow(op_meta), dplyr::n_distinct(na.omit(op_meta$subject))))
+message(sprintf("OP sex: Table S1 differs from snmC for %d samples; snmC agrees with inferred sex for %d of %d",
+                sum(op_meta$Sex_S1 != op_meta$Sex, na.rm = TRUE),
+                sum(op_meta$Sex == op_meta$Sex_predicted, na.rm = TRUE), sum(!is.na(op_meta$Sex))))
+print(as.data.frame(dplyr::count(op_meta, subject, Age, Sex, Sex_S1, Sex_predicted)))
 
 op_df <- df %>%
   dplyr::filter(grepl("^OP_", as.character(sample_exposure_group))) %>%
@@ -193,19 +210,19 @@ op_df <- df %>%
 stopifnot(all(unique(op_df$Sample) %in% op_meta$Sample))
 
 op_df <- op_df %>%
-  dplyr::mutate(block = ifelse(is.na(Age) | is.na(Sex), Sample,
-                               paste(Age, Sex, sample_exposure_group, sep = "_")))
+  dplyr::mutate(block = ifelse(is.na(subject), Sample,
+                               paste(subject, sample_exposure_group, sep = "_")))
 
-# age/sex blocks that span exposure groups cannot be averaged into one group
+# subjects sampled in more than one exposure group cannot be averaged into one group
 cross_grp <- op_df %>%
-  dplyr::filter(!is.na(Age), !is.na(Sex)) %>%
-  dplyr::distinct(Sample, Age, Sex, sample_exposure_group) %>%
-  dplyr::group_by(Age, Sex) %>%
+  dplyr::filter(!is.na(subject)) %>%
+  dplyr::distinct(Sample, subject, sample_exposure_group) %>%
+  dplyr::group_by(subject) %>%
   dplyr::filter(dplyr::n_distinct(sample_exposure_group) > 1) %>%
   dplyr::summarise(groups = paste(sort(unique(as.character(sample_exposure_group))), collapse = ","),
                    n_samples = dplyr::n(), .groups = "drop")
 if (nrow(cross_grp) > 0) {
-  message("Age/sex blocks spanning OP groups (kept apart by group):")
+  message("Subjects spanning OP groups (kept apart by group):")
   print(as.data.frame(cross_grp))
 }
 
@@ -215,7 +232,7 @@ op_blocks <- op_df %>%
 
 n_samp  <- dplyr::n_distinct(op_df$Sample)
 n_block <- dplyr::n_distinct(op_blocks$block)
-message(sprintf("OP: %d samples -> %d age/sex/group blocks", n_samp, n_block))
+message(sprintf("OP: %d samples -> %d subject/group blocks", n_samp, n_block))
 print(table(droplevels(dplyr::distinct(op_blocks, block, sample_exposure_group)$sample_exposure_group)))
 
 op_comparisons <- Filter(function(cmp) all(grepl("^OP_", cmp)), comparisons)
@@ -256,7 +273,7 @@ stopifnot(nrow(op_compare) == nrow(op_block_test))
 write.csv(op_compare,
   file = file.path(fig_dir, "cell_prop_wilcox_bonferroni_OP_agesex_blocks.csv"), row.names = FALSE
 )
-message(sprintf("OP tests significant (Bonferroni < 0.05): %d per sample, %d per age/sex block; %d changed",
+message(sprintf("OP tests significant (Bonferroni < 0.05): %d per sample, %d per subject block; %d changed",
                 sum(op_compare$sig_samples), sum(op_compare$sig_blocks), sum(op_compare$changed)))
 print(subset(op_compare, sig_samples | sig_blocks), digits = 3)
 

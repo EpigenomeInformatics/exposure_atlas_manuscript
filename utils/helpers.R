@@ -234,3 +234,70 @@ cutL2FCpadj <- function(data, lfc = 0.5, padj = 0.05, logpadj = FALSE) {
     return(abs(data[, "log2FoldChange"]) > lfc & data[, "padj"] < padj)
   }
 }
+
+# HIV stage labels: hiv1/hiv10/hiv11/hiv12 were shifted by one in the sample annotation
+# (sort-order slip: hiv1 sorts next to hiv10-12). Corrected to the day-to-seroconversion
+# table in 01_v2_quality_control.R; ISG gene scores in CD14 monocytes agree (round 2 review).
+hiv_label_fix <- c(hiv1 = "HIV_chr", hiv10 = "HIV_acu", hiv11 = "HIV_ctrl", hiv12 = "HIV_acu")
+
+# df: table with one row per sample or cell; sample_col holds the fragment/arrow file name
+# (e.g. "hiv1_fragments.tsv.gz"); id_col, if given, is rebuilt as <group>_<stem>
+fix_hiv_labels <- function(df, sample_col, group_col = "sample_exposure_group", id_col = NULL) {
+  stopifnot(sample_col %in% names(df), group_col %in% names(df))
+  stem <- sub("_fragments.*$", "", basename(as.character(df[[sample_col]])))
+  hit  <- stem %in% names(hiv_label_fix)
+  g    <- as.character(df[[group_col]])
+  n_changed <- dplyr::n_distinct(stem[hit & g != hiv_label_fix[stem]])
+  g[hit] <- unname(hiv_label_fix[stem[hit]])
+  df[[group_col]] <- if (is.factor(df[[group_col]])) factor(g, levels = levels(df[[group_col]])) else g
+  if (!is.null(id_col)) df[[id_col]][hit] <- paste0(g[hit], "_", stem[hit])
+
+  # after the fix every HIV stage has 4 samples
+  hiv_n <- table(unique(data.frame(stem, g)[grepl("^hiv[0-9]+$", stem), ])$g)
+  stopifnot(length(hiv_n) == 0 || all(hiv_n == 4))
+  message("fix_hiv_labels: relabelled ", n_changed, " HIV sample(s) (hiv1, hiv10, hiv11, hiv12)")
+  df
+}
+
+
+# Relabel hiv1/10/11/12 in a loaded ArchR project, in memory only (never saved)
+fix_hiv_labels_project <- function(project) {
+  cd <- data.frame(Sample = as.character(project$Sample),
+                   sample_exposure_group = as.character(project$sample_exposure_group),
+                   stringsAsFactors = FALSE)
+  cd <- fix_hiv_labels(cd, sample_col = "Sample")
+  project$sample_exposure_group <- cd$sample_exposure_group
+  project
+}
+
+# OP: scATAC sample -> OP subject (OP_S<n>) of the snmC annotation (allc_full_sampleannot_290823.tsv).
+# Matched on age and exposure group per time point; DU19 IDs run in subject order within a time point.
+# 8 scATAC OP samples have no snmC record (Bei_ATAC_OP_5/11/18/19/20/22/23, DU19-01S0004478).
+op_subject <- c(
+  Bei_ATAC_OP_2 = "OP_S1", Bei_ATAC_OP_3 = "OP_S1", Bei_ATAC_OP_7 = "OP_S1",
+  Bei_ATAC_OP_4 = "OP_S2", Bei_ATAC_OP_8 = "OP_S3",
+  Bei_ATAC_OP_9 = "OP_S4", Bei_ATAC_OP_10 = "OP_S4", Bei_ATAC_OP_16 = "OP_S4",
+  Bei_ATAC_OP_12 = "OP_S5", Bei_ATAC_OP_13 = "OP_S5", Bei_ATAC_OP_15 = "OP_S5",
+  Bei_ATAC_OP_6 = "OP_S6", Bei_ATAC_OP_14 = "OP_S6",
+  `DU19-01S0004460` = "OP_S7", `DU19-01S0004676` = "OP_S7", `DU19-01S0004784` = "OP_S7",
+  `DU19-01S0004484` = "OP_S8", `DU19-01S0004700` = "OP_S8", `DU19-01S0004826` = "OP_S8",
+  `DU19-01S0004754` = "OP_S9", `DU19-01S0004508` = "OP_S10", `DU19-01S0004526` = "OP_S11",
+  `DU19-01S0004538` = "OP_S12", `DU19-01S0004718` = "OP_S12", `DU19-01S0004814` = "OP_S12",
+  Bei_ATAC_OP_21 = "OP_S13", Bei_ATAC_OP_24 = "OP_S14"
+)
+
+# arrow_name ("Bei_ATAC_OP_2.tsv.gz") -> subject, sex and age from the snmC annotation (NA if no record)
+op_subject_meta <- function(arrow_name, allc_annot) {
+  a <- read.delim(allc_annot, stringsAsFactors = FALSE)
+  a <- unique(a[a$sample_exposure_type == "OP", c("CommonMinID", "sample_sex", "sample_age")])
+  a$subject <- sub("^(OP_S[0-9]+)_.*$", "\\1", a$CommonMinID)
+  a <- unique(a[, c("subject", "sample_sex", "sample_age")])
+  stopifnot(!anyDuplicated(a$subject))  # one sex and age per subject
+  subj <- unname(op_subject[sub("\\.tsv\\.gz$", "", basename(arrow_name))])
+  i <- match(subj, a$subject)
+  stopifnot(all(is.na(subj) | !is.na(i)))
+  data.frame(subject = subj,
+             Sex = unname(c(female = "Female", male = "Male")[a$sample_sex[i]]),
+             Age = as.numeric(a$sample_age[i]),
+             stringsAsFactors = FALSE, row.names = NULL)
+}

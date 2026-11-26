@@ -39,6 +39,8 @@
 #   S19   Pairwise Wilcoxon (methylTFR vs chromVAR) across cell types
 #   S20   snmC-seq pseudobulk QC, per exposure group x cell type
 #   S21   Differentially methylated cCREs, COVID-19 CD14+ monocytes
+#   S22   miloR neighbourhood differential abundance, HIV CD8+ T cells
+#         (12b_milo_hiv.R -> figures/milo_hiv_real_results.csv, milo_hiv_pseudo_seed_summary.csv)
 #####################################################################
 
 suppressPackageStartupMessages({
@@ -49,6 +51,7 @@ suppressPackageStartupMessages({
 })
 
 repo_dir <- "/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript"
+source(file.path(repo_dir, "utils/helpers.R"))  # fix_hiv_labels() for Table S1
 fig_dir  <- file.path(repo_dir, "figures")
 annot    <- file.path(repo_dir, "sample_annots")
 
@@ -62,6 +65,9 @@ pbqc_csv     <- file.path(fig_dir, "meth_pseudobulk_qc.csv")
 pbqc_grp_csv <- file.path(fig_dir, "meth_pseudobulk_qc_by_group.csv")
 jacc_tsv     <- file.path(annot, "cluster_jaccard_matrix.tsv")
 modsev_csv   <- "/icbb/projects/igunduz/finalize_echo_050824/C19/moderate_vs_severe_DAR_summary.csv"
+milo_csv      <- file.path(fig_dir, "milo_hiv_real_results.csv")
+milo_seed_csv <- file.path(fig_dir, "milo_hiv_pseudo_seed_summary.csv")
+stopifnot(file.exists(milo_csv), file.exists(milo_seed_csv))
 
 stopifnot(file.exists(supp_in), file.exists(comp_csv), file.exists(allc_csv),
           file.exists(jacc_tsv), file.exists(modsev_csv))
@@ -74,7 +80,9 @@ message("Reading workbook: ", supp_in)
 ## ---- 1. Final layout --------------------------------------------------------
 final_layout <- tibble::tribble(
   ~new,          ~description,
-  "Table S1",    "Sample metadata of the scATAC-seq dataset",
+  "Table S1",    paste(
+    "Sample metadata of the scATAC-seq dataset. For OP samples, record_id gives the",
+    "participant, so repeat time points of one person share a record_id"),
   "Table S2",    paste(
     "Performance of the molecular sex classifier: training-set size, leave-one-out",
     "accuracy with its confidence interval, agreement with the held-out chrY",
@@ -150,7 +158,13 @@ final_layout <- tibble::tribble(
     "snmC-seq pseudobulk quality control summarised per exposure group and cell",
     "type: number of pseudobulks and donors, cells pooled, CpGs called and global",
     "mCG level"),
-  "Table S21",   "Differentially methylated cCREs in CD14+ monocytes"
+  "Table S21",   "Differentially methylated cCREs in CD14+ monocytes",
+  "Table S22",   paste(
+    "miloR neighbourhood differential abundance in HIV CD8+ T cells: per neighbourhood,",
+    "the majority cluster and its share of cells, log2 fold change chronic vs pre-infection",
+    "(edgeR quasi-likelihood, ~ Subject + Stage, 12 samples), P value, FDR and spatial FDR.",
+    "Right: neighbourhoods at spatial FDR < 0.1 per pseudo-replicate seed with real",
+    "and within-subject permuted stage labels")
 )
 
 # lookup: final sheet name -> sheet name in supp_in (unlisted sheets written fresh)
@@ -442,7 +456,32 @@ modsev_supp <- data.frame(
 message("Moderate vs severe DARs: ", modsev$shared, " shared of ",
         modsev$moderate_DARs, " moderate and ", modsev$severe_DARs, " severe")
 
+# (f) miloR, HIV CD8+ T cells (Table S22); stage labels by position, as in 10_tcells.R
+milo_supp <- read.csv(milo_csv, stringsAsFactors = FALSE) %>%
+  dplyr::transmute(
+    Neighbourhood = Nhood,
+    `Majority cluster` = Cluster,
+    `Fraction of cells in majority cluster` = round(Cluster_fraction, 3),
+    `log2FC chronic vs pre` = logFC,
+    logCPM, F, `P value` = PValue, FDR, `Spatial FDR` = SpatialFDR,
+    `Significant (spatial FDR < 0.1)` = !is.na(SpatialFDR) & SpatialFDR < 0.1
+  ) %>%
+  dplyr::arrange(`Spatial FDR`)
+milo_seeds <- read.csv(milo_seed_csv, stringsAsFactors = FALSE)
+milo_seed_supp <- data.frame(
+  `Pseudo-replicate seed` = c(as.character(milo_seeds$seed), "median"),
+  `Significant, real labels` = c(milo_seeds$n_sig_real_labels,
+                                 median(milo_seeds$n_sig_real_labels)),
+  `Significant, permuted labels` = c(milo_seeds$n_sig_permuted_null,
+                                     median(milo_seeds$n_sig_permuted_null)),
+  check.names = FALSE
+)
+message(sprintf("miloR: %d / %d neighbourhoods at spatial FDR < 0.1; pseudo-replicate median %s real vs %s permuted",
+                sum(milo_supp$`Significant (spatial FDR < 0.1)`), nrow(milo_supp),
+                median(milo_seeds$n_sig_real_labels), median(milo_seeds$n_sig_permuted_null)))
+
 new_content <- list(
+  "Table S22"  = milo_supp,
   "Table S3"   = jacc_supp,
   "Table S4"   = ct_assoc_supp,
   "Table S6"   = comp_supp,
@@ -515,12 +554,40 @@ if (all(names(new_content) %in% names(wb)) &&
   openxlsx::setColWidths(wb, "Table S11", cols = ncol(s11) + 2:3, widths = c(40, 10))
   message("Wrote the moderate vs severe overlap beside Table S11")
 
+  # S22: pseudo-replicate real vs permuted counts, two columns right of the neighbourhood table
+  openxlsx::writeData(wb, "Table S22", milo_seed_supp, startCol = ncol(milo_supp) + 2,
+                      headerStyle = hdr)
+  openxlsx::setColWidths(wb, "Table S22", cols = ncol(milo_supp) + 2:4, widths = c(22, 24, 28))
+  message("Wrote the pseudo-replicate summary beside Table S22")
+
   # S21 is carried over with log2FC stored as text with a decimal comma
   s21 <- openxlsx::readWorkbook(wb, "Table S21")
   s21$log2FC <- as.numeric(sub(",", ".", s21$log2FC, fixed = TRUE))
   stopifnot(!anyNA(s21$log2FC))
   openxlsx::writeData(wb, "Table S21", s21, headerStyle = hdr)
   message("Stored Table S21 log2FC as numbers (", nrow(s21), " rows)")
+
+  # S1 is carried over; hiv1/10/11/12 stage labels fixed (utils/helpers.R)
+  s1 <- openxlsx::readWorkbook(wb, "Table S1")
+  s1 <- fix_hiv_labels(s1, sample_col = "arrow_name", group_col = "exposure_group",
+                       id_col = "sampleId")
+  if ("exposure_grouping" %in% names(s1)) {
+    hiv <- grepl("^HIV_", s1$exposure_group)
+    s1$exposure_grouping[hiv] <- dplyr::recode(s1$exposure_group[hiv],
+      HIV_ctrl = "healthy", HIV_acu = "acute", HIV_chr = "chronic")
+  }
+  # OP (R1, 1a): sex was copied wrongly from the snmC annotation for 15 samples; take sex
+  # from there again and give each sample its OP subject in record_id (utils/helpers.R)
+  op <- s1$exposure_type == "OP"
+  op_meta <- op_subject_meta(s1$arrow_name[op], file.path(annot, "allc_full_sampleannot_290823.tsv"))
+  stopifnot(identical(as.numeric(s1$Age[op]), op_meta$Age))
+  message(sprintf("Table S1: OP sex corrected for %d of %d samples; %d samples from %d OP subjects",
+                  sum(s1$Sex[op] != op_meta$Sex, na.rm = TRUE), sum(!is.na(op_meta$Sex)),
+                  sum(!is.na(op_meta$subject)), dplyr::n_distinct(na.omit(op_meta$subject))))
+  s1$Sex[op]       <- op_meta$Sex
+  s1$record_id[op] <- op_meta$subject
+  openxlsx::writeData(wb, "Table S1", s1, headerStyle = hdr)
+  message("Table S1: HIV stage labels fixed for hiv1, hiv10, hiv11, hiv12")
 
   ## ---- 5. Order the sheets to match final_layout ----------------------------
   # one sheet per final_layout row, so the order is the layout order

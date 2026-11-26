@@ -392,6 +392,13 @@ if (!exists("plot_dir")) {
   plot_dir <- "/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/figures/"
 }
 
+# CD4 and CD8 inputs were once identical copies on disk; stop if that happens again
+if (identical(readRDS(file.path(sannot_dir, "group_diff_thmem_mtfr.rds")),
+              readRDS(file.path(sannot_dir, "group_diff_tcmem_mtfr.rds")))) {
+  stop("group_diff_thmem_mtfr.rds and group_diff_tcmem_mtfr.rds are identical: ",
+       "rerun the 'Compute z-diff for Th-Naive and Th-Mem' section first")
+}
+
 # stored diff is naive - memory per motif; the paired test only uses the
 # per-motif differences, so memory - naive = -diff gives wilcox.test(mem, naive, paired = TRUE)
 mem_vs_naive <- dplyr::bind_rows(lapply(c(CD4 = "thmem", CD8 = "tcmem"), function(s) {

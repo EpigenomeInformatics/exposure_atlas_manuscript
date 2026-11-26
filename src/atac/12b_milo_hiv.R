@@ -170,7 +170,8 @@ message(sprintf("panel A: %d / %d neighbourhoods at SpatialFDR < %.1f (%d labell
                 n_sig_nh, nrow(nh), fdr_cut, sum(nh$Cluster == "Mixed")))
 print(table(Cluster = nh$Cluster, significant = nh$sig))
 
-# testNhoods() tests the last design coefficient, i.e. Stage chronic vs pre (adjusted for Subject)
+# testNhoods() tests the last design coefficient, i.e. Stage chronic vs pre (adjusted for Subject);
+# acute vs pre is not shown. Significance comes from SpatialFDR (colour), not from a logFC cut-off.
 jit <- position_jitter(width = 0.24, height = 0, seed = 3)
 
 # sort so significant nhoods are drawn last (on top); red below 0.1, grey above
@@ -189,15 +190,6 @@ pA <- ggplot(nh, aes(x = Cluster, y = logFC, colour = SpatialFDR)) +
        title = "A") +
   theme_resp +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
-
-# dashed line at the |logFC| where neighbourhoods start passing SpatialFDR = 0.1
-if (n_sig_nh > 0) {
-  lfc_cut <- min(abs(nh$logFC[nh$sig]))
-  pA <- pA +
-    geom_hline(yintercept = c(-lfc_cut, lfc_cut), linetype = "dashed", colour = "#c0392b") +
-    annotate("text", x = 0.6, y = lfc_cut, label = "SpatialFDR = 0.1", colour = "#c0392b",
-             fontface = "italic", size = 3.1, hjust = 0, vjust = -0.4)
-}
 
 ## ---- Panel B: significant nhoods per seed, real vs permuted labels --------
 ps <- read.csv(pseudo_csv, stringsAsFactors = FALSE)
