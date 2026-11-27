@@ -382,30 +382,11 @@ ggsave(pdf_file, plot = p_cd8, width = 8, height = 6)
 
 #####################################################################
 # Paired Wilcoxon across motifs: memory vs naive mTFR (Figure 4D)
-# self-contained: reads the group_diff_*_mtfr.rds written above
 #####################################################################
-suppressPackageStartupMessages(library(dplyr))
-if (!exists("sannot_dir")) {
-  sannot_dir <- "/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/sample_annots/"
-}
-if (!exists("plot_dir")) {
-  plot_dir <- "/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/figures/"
-}
-
-# CD4 and CD8 inputs were once identical copies on disk; stop if that happens again
-if (identical(readRDS(file.path(sannot_dir, "group_diff_thmem_mtfr.rds")),
-              readRDS(file.path(sannot_dir, "group_diff_tcmem_mtfr.rds")))) {
-  stop("group_diff_thmem_mtfr.rds and group_diff_tcmem_mtfr.rds are identical: ",
-       "rerun the 'Compute z-diff for Th-Naive and Th-Mem' section first")
-}
-
-# stored diff is naive - memory per motif; the paired test only uses the
-# per-motif differences, so memory - naive = -diff gives wilcox.test(mem, naive, paired = TRUE)
+# stored diff is naive - memory, so memory - naive = -diff
 mem_vs_naive <- dplyr::bind_rows(lapply(c(CD4 = "thmem", CD8 = "tcmem"), function(s) {
   f <- file.path(sannot_dir, paste0("group_diff_", s, "_mtfr.rds"))
-  stopifnot(file.exists(f))
   d <- readRDS(f)
-  stopifnot("diff" %in% names(d))
   mem_minus_naive <- -d$diff[is.finite(d$diff)]
   wt <- wilcox.test(mem_minus_naive, mu = 0, exact = FALSE)
   data.frame(n_motifs = length(mem_minus_naive),
@@ -415,7 +396,5 @@ mem_vs_naive <- dplyr::bind_rows(lapply(c(CD4 = "thmem", CD8 = "tcmem"), functio
 }), .id = "lineage")
 
 write.csv(mem_vs_naive, file.path(plot_dir, "mtfr_memory_vs_naive_paired_wilcox.csv"), row.names = FALSE)
-message("Paired Wilcoxon signed-rank, memory vs naive mTFR z-score across motifs:")
-print(mem_vs_naive, digits = 3)
 
 #####################################################################

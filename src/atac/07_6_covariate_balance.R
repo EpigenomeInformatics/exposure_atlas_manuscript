@@ -21,7 +21,7 @@ if (!dir.exists(fig_dir)) dir.create(fig_dir, recursive = TRUE)
 
 covid_dir <- "/icbb/projects/igunduz/DARPA_analysis/chracchr_run_011023/ChrAccRuns_covid_2023-10-02/"
 other_dir <- "/icbb/projects/igunduz/DARPA_analysis/chracchr_run_011023/ChrAccRuns_2023-10-02/"
-source(file.path(repo_dir, "utils/archr_utils.R"))  # loadArchRProjectForce
+source(file.path(repo_dir, "utils/archr_utils.R"))
 archr_dir <- "/icbb/projects/igunduz/archr_projects/icbb/projects/igunduz/archr_project_011023/"
 
 grp_col <- "sample_exposure_group"
@@ -41,7 +41,7 @@ norm_key <- function(x) {
 }
 
 ## ---- 1. Per-sample covariates ----------------------------------------------
-project <- loadArchRProjectForce(archr_dir)  # missing GroupCoverages
+project <- loadArchRProjectForce(archr_dir)
 qc_by_sample <- getCellColData(project,
   select = c("Sample", "TSSEnrichment", "nFrags", "FRIP")
 ) %>%

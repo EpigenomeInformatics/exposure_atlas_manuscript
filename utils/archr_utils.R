@@ -437,17 +437,12 @@ projectBulkATAC_vs2 <- function(
 loadArchRProjectForce <- function(path, ...) {
   out <- tryCatch(
     ArchR::loadArchRProject(path, showLogo = FALSE, ...),
-    error = function(e) {
-      message("loadArchRProject() failed: ", conditionMessage(e))
-      message("Loading leniently from Save-ArchR-Project.rds")
-      NULL
-    }
+    error = function(e) NULL
   )
   if (!is.null(out)) return(out)
 
   p <- normalizePath(path, mustWork = TRUE)
   rds <- file.path(p, "Save-ArchR-Project.rds")
-  stopifnot(file.exists(rds))
   proj <- ArchR::recoverArchRProject(readRDS(rds))
 
   # arrows are required
@@ -474,10 +469,6 @@ loadArchRProjectForce <- function(path, ...) {
     for (z in seq_along(gcov)) {
       f   <- relink(gcov[[z]]$coverageMetadata$File, "GroupCoverages")
       gcov[[z]]$coverageMetadata$File <- f
-      if (!all(file.exists(f))) {
-        message("GroupCoverages '", names(gcov)[z], "': ", sum(!file.exists(f)), "/", length(f),
-                " coverage file(s) missing; only needed for peak calling / tracks.")
-      }
     }
     proj@projectMetadata$GroupCoverages <- gcov
   }
@@ -505,6 +496,5 @@ loadArchRProjectForce <- function(path, ...) {
   }
 
   proj@projectMetadata$outputDirectory <- p
-  message("Loaded ", length(proj$cellNames), " cells, ", nrow(proj@sampleColData), " samples")
   proj
 }

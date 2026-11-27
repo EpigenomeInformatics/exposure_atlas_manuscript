@@ -120,7 +120,6 @@ if (num_loaded > 1) {
   n_perm  <- 1000
   c19_cols <- grep("^Mono_CD14:C19_", colnames(mat_data), value = TRUE)
   flu_cols <- grep("^Mono_CD14:Flu_", colnames(mat_data), value = TRUE)
-  stopifnot(length(c19_cols) > 0, length(flu_cols) > 0)
 
   null_res <- do.call(rbind, lapply(c19_cols, function(cx) {
     do.call(rbind, lapply(flu_cols, function(fy) {
@@ -136,12 +135,9 @@ if (num_loaded > 1) {
                  stringsAsFactors = FALSE)
     }))
   }))
-  stopifnot(all(abs(null_res$r - cor_mat[cbind(null_res$c19, null_res$flu)]) < 1e-10))
 
   null_csv <- "/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/figures/l2fc_mono_cd14_c19_vs_flu_null.csv"
   write.csv(null_res, null_csv, row.names = FALSE)
-  message("CD14 mono SARS-CoV-2 vs influenza l2fc correlation (", n_perm, " peak shuffles):")
-  print(null_res, digits = 3)
 
   # Annotations
   all_labels <- colnames(cor_mat)

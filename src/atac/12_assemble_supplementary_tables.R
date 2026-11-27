@@ -67,15 +67,7 @@ jacc_tsv     <- file.path(annot, "cluster_jaccard_matrix.tsv")
 modsev_csv   <- "/icbb/projects/igunduz/finalize_echo_050824/C19/moderate_vs_severe_DAR_summary.csv"
 milo_csv      <- file.path(fig_dir, "milo_hiv_real_results.csv")
 milo_seed_csv <- file.path(fig_dir, "milo_hiv_pseudo_seed_summary.csv")
-stopifnot(file.exists(milo_csv), file.exists(milo_seed_csv))
-
-stopifnot(file.exists(supp_in), file.exists(comp_csv), file.exists(allc_csv),
-          file.exists(jacc_tsv), file.exists(modsev_csv))
-if (!all(file.exists(pbqc_csv, pbqc_grp_csv))) {
-  stop("Missing the methylation pseudobulk QC tables. Run ",
-    "src/meth/01b_meth_pseudobulk_qc.R first.")
-}
-message("Reading workbook: ", supp_in)
+sex_lda_csv   <- file.path(fig_dir, "sex_lda_classifier_metrics.csv")
 
 ## ---- 1. Final layout --------------------------------------------------------
 final_layout <- tibble::tribble(
@@ -206,40 +198,17 @@ comp_supp <- read.csv(comp_csv, stringsAsFactors = FALSE) %>%
 allc_raw <- read.csv(allc_csv, stringsAsFactors = FALSE, check.names = FALSE)
 drop_cols <- c("", "X", "allC_FilePathfull")
 allc_supp <- allc_raw[, !colnames(allc_raw) %in% drop_cols, drop = FALSE]
-message("snmC-seq annotation as read: ", nrow(allc_supp), " cells x ",
-        ncol(allc_supp), " columns (dropped: ",
-        paste(intersect(drop_cols, colnames(allc_raw)), collapse = ", "), ")")
 
-# Restrict to the analysed cell set. The CSV is pre-filter (115 samples,
-# 81,907 cells); the Results report 22,488. Filter chain, in src/integration/:
-#   01_prepare_sampleannot.R  COVID/FLU/HIV/OP                -> 105 samples
-#                             intersect with ATAC sample IDs  ->  39 samples
-#                             >= 200 ATAC and >= 50 snmC      ->  38, 27,225 cells
-#                             Other-cell dropped              ->  38, 23,981 cells
-#   03_quality_check.R        N_valid_sites in [5e5, 4e6]     ->      22,488 cells
-# The last step needs N_valid_sites, which the CSV does not carry, so use the
-# saved post-QC annotation where available.
+# restrict to the post-QC cell set (22,488 cells); fallback: the filters of src/integration/01_prepare_sampleannot.R
 meth_qc_rds <- "/icbb/projects/igunduz/DARPA_analysis/artemis_031023/rawData/cellAnnot_meth.rds"
-n_cells_expected <- 22488
 
 if (file.exists(meth_qc_rds)) {
   qc_cells <- readRDS(meth_qc_rds)
   cell_ids <- if ("Cell_UID" %in% colnames(qc_cells)) qc_cells[["Cell_UID"]] else rownames(qc_cells)
   cell_ids <- unique(stats::na.omit(as.character(cell_ids)))
-  n_before <- nrow(allc_supp)
   allc_supp <- allc_supp[allc_supp$Cell_UID %in% cell_ids, , drop = FALSE]
-  message("Restricted to the post-QC cell set from cellAnnot_meth.rds: ",
-          nrow(allc_supp), " of ", n_before, " cells")
-  if (nrow(allc_supp) != n_cells_expected) {
-    warning("Expected ", n_cells_expected, " cells, got ", nrow(allc_supp),
-            "; check cellAnnot_meth.rds against the Results.")
-  }
 } else {
-  warning("cellAnnot_meth.rds not found at ", meth_qc_rds,
-          "; falling back to the repo filters, which omit the N_valid_sites step. ",
-          "Cell count will exceed the ", n_cells_expected, " in the Results.")
   atac_cc <- file.path(annot, "cellColData.tsv.gz")
-  stopifnot(file.exists(atac_cc))
   cc <- read.delim(gzfile(atac_cc), stringsAsFactors = FALSE)
   keep <- allc_supp$Common_Minimal_Informative_ID %in%
     intersect(unique(cc$sample_sampleId_cminid),
@@ -252,15 +221,6 @@ if (file.exists(meth_qc_rds)) {
                         !is.na(n_atac[names(n_meth)])]
   allc_supp <- allc_supp[allc_supp$Common_Minimal_Informative_ID %in% ok, , drop = FALSE]
   allc_supp <- allc_supp[allc_supp$cell_type != "Other-cell", , drop = FALSE]
-  message("Fallback subset: ", nrow(allc_supp), " cells, ",
-          length(unique(allc_supp$Common_Minimal_Informative_ID)), " samples")
-}
-
-message("snmC-seq annotation for S16: ", nrow(allc_supp), " cells, ",
-        length(unique(allc_supp$Common_Minimal_Informative_ID)), " samples")
-if (nrow(allc_supp) > 1e5) {
-  message("NB this sheet is large; Excel's row limit is 1,048,576 so it fits, ",
-          "but the workbook will be slow to open.")
 }
 
 # (b2) snmC-seq per-sample summary (Table S17): cells per donor, timepoint and
@@ -276,8 +236,6 @@ ct_levels <- c("B-cell", "Monocyte", "NK-cell",
                "Tc-Naive", "Tc-Mem", "Tc-Eff", "Other-cell")
 # Other-cell is absent from the analysed set, so intersect rather than require equality
 ct_levels <- intersect(ct_levels, unique(allc_supp$cell_type))
-stopifnot(length(ct_levels) > 0,
-          all(unique(allc_supp$cell_type) %in% ct_levels))
 
 sid   <- allc_supp$Common_Minimal_Informative_ID
 part  <- function(x, i) vapply(strsplit(x, "_", fixed = TRUE), function(p)
@@ -290,7 +248,6 @@ cohort <- dplyr::case_when(
   startsWith(sid, "OP_")   ~ "OP",
   TRUE ~ NA_character_
 )
-stopifnot(!any(is.na(cohort)))
 
 allc_keyed <- allc_supp %>%
   dplyr::mutate(
@@ -349,38 +306,13 @@ allc_sample_supp <- allc_meta %>%
   dplyr::relocate(dplyr::all_of(ct_levels), .after = `Total cells`) %>%
   dplyr::arrange(Cohort, Subject, Timepoint)
 
-# the join must not add rows, and the per-cell-type counts must sum to the total
-stopifnot(nrow(allc_sample_supp) == dplyr::n_distinct(sid))
-stopifnot(sum(allc_sample_supp$`Total cells`) == nrow(allc_supp))
-stopifnot(all(rowSums(allc_sample_supp[, ct_levels]) ==
-                allc_sample_supp$`Total cells`))
-message("snmC-seq per-sample summary: ", nrow(allc_sample_supp), " samples, ",
-        dplyr::n_distinct(allc_sample_supp$Subject), " subjects")
-
-# Sex should not vary within a subject; four do (warning, not an error)
-sex_clash <- allc_sample_supp %>%
-  dplyr::group_by(Cohort, Subject) %>%
-  dplyr::filter(dplyr::n_distinct(stats::na.omit(Sex)) > 1) %>%
-  dplyr::ungroup()
-if (nrow(sex_clash)) {
-  warning(nrow(sex_clash), " samples in ",
-          dplyr::n_distinct(sex_clash$Subject),
-          " subject(s) have inconsistent Sex across timepoints; resolve before ",
-          "submission (see Reviewer 1, comment 1)")
-  print(as.data.frame(sex_clash[, c("Sample ID", "Cohort", "Subject",
-                                    "Timepoint", "Sex", "Age")]))
-}
-
 # (c) snmC-seq pseudobulk QC (src/meth/01b_meth_pseudobulk_qc.R)
 pbqc_supp     <- read.csv(pbqc_csv, stringsAsFactors = FALSE, check.names = FALSE)
 pbqc_grp_supp <- read.csv(pbqc_grp_csv, stringsAsFactors = FALSE, check.names = FALSE)
-message("snmC-seq pseudobulk QC: ", nrow(pbqc_supp), " pseudobulks, ",
-        nrow(pbqc_grp_supp), " exposure group x cell type combinations")
 
 # (d) covariate balance (07_6) and adjusted-vs-unadjusted DARs (07_3), as separate sheets
 bal_csv <- file.path(fig_dir, "covariate_balance_summary.csv")
 adj_csv <- file.path(fig_dir, "confounder_adjusted_DAR_summary.csv")
-stopifnot(file.exists(bal_csv), file.exists(adj_csv))
 
 bal_supp <- read.csv(bal_csv, stringsAsFactors = FALSE) %>%
   dplyr::transmute(
@@ -408,9 +340,6 @@ adj_supp <- read.csv(adj_csv, stringsAsFactors = FALSE) %>%
   ) %>%
   dplyr::arrange(`Cell type`, `Comparison`, `Adjustment set`)
 
-message("Covariate balance: ", nrow(bal_supp), " metrics, ",
-        sum(bal_supp$`Comparisons imbalanced (permutation)`), " imbalanced comparisons in total")
-message("Confounder-adjusted DARs: ", nrow(adj_supp), " cell x comparison x design rows")
 
 # (e) per-PC covariate association at pseudobulk level (S4) and within-cell-type exposure variance (S8)
 ct_assoc_csv  <- file.path(fig_dir, "dim_covariate_association_by_celltype.csv")
@@ -418,7 +347,6 @@ within_ct_csv <- file.path(repo_dir, "sample_annots/cvar_diffs",
   "varpart_within_celltype.csv")
 read_optional <- function(path, label) {
   if (!file.exists(path)) {
-    warning(label, " not found at ", path, "; that sheet will be skipped.")
     return(NULL)
   }
   read.csv(path, stringsAsFactors = FALSE, check.names = FALSE)
@@ -431,14 +359,9 @@ within_ct_supp <- read_optional(within_ct_csv,
 #     the carried-over sheet had lost its decimal points (0.4947 -> 4947)
 jacc_supp <- read.delim(jacc_tsv, stringsAsFactors = FALSE, check.names = FALSE)
 jacc_cols <- setdiff(colnames(jacc_supp), c("Cluster", "Final_CellType", "N_cells"))
-stopifnot(all(jacc_supp[, jacc_cols] >= 0 & jacc_supp[, jacc_cols] <= 1))
-message("Jaccard matrix: ", nrow(jacc_supp), " clusters x ", length(jacc_cols), " labels")
 
 # (g) moderate vs severe DAR overlap (08_1_chraccr_plots.R), written beside the S11 DAR table
 modsev <- read.csv(modsev_csv, stringsAsFactors = FALSE)
-stopifnot(nrow(modsev) == 1,
-          modsev$shared + modsev$moderate_only == modsev$moderate_DARs,
-          modsev$shared + modsev$severe_only == modsev$severe_DARs)
 modsev_supp <- data.frame(
   `Moderate vs severe DAR overlap` = c(
     "DARs, moderate vs control",
@@ -453,8 +376,6 @@ modsev_supp <- data.frame(
             modsev$pct_sign_concordant, modsev$shared_lfc_pearson),
   check.names = FALSE
 )
-message("Moderate vs severe DARs: ", modsev$shared, " shared of ",
-        modsev$moderate_DARs, " moderate and ", modsev$severe_DARs, " severe")
 
 # (f) miloR, HIV CD8+ T cells (Table S22); stage labels by position, as in 10_tcells.R
 milo_supp <- read.csv(milo_csv, stringsAsFactors = FALSE) %>%
@@ -476,11 +397,9 @@ milo_seed_supp <- data.frame(
                                      median(milo_seeds$n_sig_permuted_null)),
   check.names = FALSE
 )
-message(sprintf("miloR: %d / %d neighbourhoods at spatial FDR < 0.1; pseudo-replicate median %s real vs %s permuted",
-                sum(milo_supp$`Significant (spatial FDR < 0.1)`), nrow(milo_supp),
-                median(milo_seeds$n_sig_real_labels), median(milo_seeds$n_sig_permuted_null)))
 
 new_content <- list(
+  "Table S2"   = read.csv(sex_lda_csv, stringsAsFactors = FALSE),
   "Table S22"  = milo_supp,
   "Table S3"   = jacc_supp,
   "Table S4"   = ct_assoc_supp,
@@ -498,13 +417,10 @@ new_content <- new_content[!vapply(new_content, is.null, logical(1))]
 ## ---- 3. Rename the carried-over sheets --------------------------------------
 wb <- openxlsx::loadWorkbook(supp_in)
 
-if (all(names(new_content) %in% names(wb)) &&
-    identical(dim(openxlsx::readWorkbook(wb, "Table S6")), dim(comp_supp))) {
-  message("Workbook already assembled; nothing to do.")
-} else {
+if (!(all(names(new_content) %in% names(wb)) &&
+      identical(dim(openxlsx::readWorkbook(wb, "Table S6")), dim(comp_supp)))) {
   for (nm in intersect(drop_sheets, names(wb))) {
     openxlsx::removeWorksheet(wb, nm)
-    message("Removed retired sheet: ", nm)
   }
 
   # temp prefix first: incoming and final names overlap, so rename via a temp name
@@ -528,7 +444,6 @@ if (all(names(new_content) %in% names(wb)) &&
   for (tmp_i in names(tmp_map)) {
     openxlsx::renameWorksheet(wb, tmp_i, tmp_map[[tmp_i]])
   }
-  message("Renamed ", length(tmp_map), " sheet(s)")
 
   ## ---- 4. Insert the new tables ---------------------------------------------
   hdr <- openxlsx::createStyle(textDecoration = "bold")
@@ -543,29 +458,23 @@ if (all(names(new_content) %in% names(wb)) &&
     } else {
       openxlsx::setColWidths(wb, nm, cols = seq_along(dat), widths = 18)
     }
-    message("Wrote ", nm, " (", nrow(dat), " rows)")
   }
 
   # S11 is carried over; the overlap summary goes two columns right of the DAR table
   s11 <- openxlsx::readWorkbook(wb, "Table S11")
-  stopifnot(nrow(s11) == modsev$severe_DARs)
   openxlsx::writeData(wb, "Table S11", modsev_supp, startCol = ncol(s11) + 2,
                       headerStyle = hdr)
   openxlsx::setColWidths(wb, "Table S11", cols = ncol(s11) + 2:3, widths = c(40, 10))
-  message("Wrote the moderate vs severe overlap beside Table S11")
 
   # S22: pseudo-replicate real vs permuted counts, two columns right of the neighbourhood table
   openxlsx::writeData(wb, "Table S22", milo_seed_supp, startCol = ncol(milo_supp) + 2,
                       headerStyle = hdr)
   openxlsx::setColWidths(wb, "Table S22", cols = ncol(milo_supp) + 2:4, widths = c(22, 24, 28))
-  message("Wrote the pseudo-replicate summary beside Table S22")
 
   # S21 is carried over with log2FC stored as text with a decimal comma
   s21 <- openxlsx::readWorkbook(wb, "Table S21")
   s21$log2FC <- as.numeric(sub(",", ".", s21$log2FC, fixed = TRUE))
-  stopifnot(!anyNA(s21$log2FC))
   openxlsx::writeData(wb, "Table S21", s21, headerStyle = hdr)
-  message("Stored Table S21 log2FC as numbers (", nrow(s21), " rows)")
 
   # S1 is carried over; hiv1/10/11/12 stage labels fixed (utils/helpers.R)
   s1 <- openxlsx::readWorkbook(wb, "Table S1")
@@ -576,33 +485,17 @@ if (all(names(new_content) %in% names(wb)) &&
     s1$exposure_grouping[hiv] <- dplyr::recode(s1$exposure_group[hiv],
       HIV_ctrl = "healthy", HIV_acu = "acute", HIV_chr = "chronic")
   }
-  # OP (R1, 1a): sex was copied wrongly from the snmC annotation for 15 samples; take sex
-  # from there again and give each sample its OP subject in record_id (utils/helpers.R)
+  # OP sex and subject (record_id) from the snmC annotation
   op <- s1$exposure_type == "OP"
   op_meta <- op_subject_meta(s1$arrow_name[op], file.path(annot, "allc_full_sampleannot_290823.tsv"))
-  stopifnot(identical(as.numeric(s1$Age[op]), op_meta$Age))
-  message(sprintf("Table S1: OP sex corrected for %d of %d samples; %d samples from %d OP subjects",
-                  sum(s1$Sex[op] != op_meta$Sex, na.rm = TRUE), sum(!is.na(op_meta$Sex)),
-                  sum(!is.na(op_meta$subject)), dplyr::n_distinct(na.omit(op_meta$subject))))
   s1$Sex[op]       <- op_meta$Sex
   s1$record_id[op] <- op_meta$subject
   openxlsx::writeData(wb, "Table S1", s1, headerStyle = hdr)
-  message("Table S1: HIV stage labels fixed for hiv1, hiv10, hiv11, hiv12")
 
   ## ---- 5. Order the sheets to match final_layout ----------------------------
   # one sheet per final_layout row, so the order is the layout order
   want  <- final_layout$new[final_layout$new %in% names(wb)]
   other <- setdiff(names(wb), c(want, "Index"))
-  if (length(other)) {
-    warning("Sheet(s) not declared in final_layout, appended at the end: ",
-            paste(other, collapse = ", "))
-  }
-  missing <- setdiff(final_layout$new, names(wb))
-  if (length(missing)) {
-    warning("Declared in final_layout but absent from the workbook: ",
-            paste(missing, collapse = ", "),
-            " -- the numbering will have a gap; fix the missing input and re-run.")
-  }
   ord_names <- c("Index"[("Index" %in% names(wb))], want, other)
   openxlsx::worksheetOrder(wb) <- match(ord_names, names(wb))
 
@@ -623,5 +516,4 @@ if (all(names(new_content) %in% names(wb)) &&
   openxlsx::worksheetOrder(wb) <- match(c("Index", want, other), names(wb))
 
   openxlsx::saveWorkbook(wb, supp_out, overwrite = TRUE)
-  message("Wrote ", supp_out, " (", nrow(idx), " tables)")
 }

@@ -24,10 +24,10 @@ set.seed(12)
 # 1. Setup and Load Project
 # -------------------------------------------------------------------
 outputDir <- "/icbb/projects/igunduz/archr_projects/icbb/projects/igunduz/archr_project_011023/"
-source("/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/utils/archr_utils.R")  # loadArchRProjectForce: missing GroupCoverages
+source("/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/utils/archr_utils.R")
 source("/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/utils/helpers.R")
 project <- loadArchRProjectForce(outputDir)
-# hiv1/10/11/12 stage fix, in memory only (utils/helpers.R)
+# HIV stage fix, in memory only (utils/helpers.R)
 project <- fix_hiv_labels_project(project)
 save_dir <- "/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/sample_annots/cvar_diffs"
 if (!dir.exists(save_dir)) dir.create(save_dir, recursive = TRUE)

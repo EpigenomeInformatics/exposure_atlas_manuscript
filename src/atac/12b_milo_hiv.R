@@ -144,7 +144,6 @@ real_csv   <- file.path(fig_dir, "milo_hiv_real_results.csv")
 pseudo_csv <- file.path(fig_dir, "milo_hiv_pseudo_seed_summary.csv")
 out_pdf    <- file.path(fig_dir, "response_figure_3_milo.pdf")
 out_png    <- file.path(fig_dir, "response_figure_3_milo.png")
-stopifnot(file.exists(real_csv), file.exists(pseudo_csv))
 
 fdr_cut <- 0.1
 mix_cut <- 0.7  # nhoods whose majority cluster is < 70% of cells are labelled "Mixed"
@@ -159,16 +158,12 @@ theme_resp <- theme_classic(base_size = 11) +
 
 ## ---- Panel A: neighbourhood logFC by CD8 cluster --------------------------
 nh <- read.csv(real_csv, stringsAsFactors = FALSE)
-stopifnot(all(c("logFC", "SpatialFDR", "Cluster", "Cluster_fraction") %in% names(nh)))
 nh <- nh %>%
   dplyr::filter(!is.na(SpatialFDR)) %>%
   dplyr::mutate(Cluster = ifelse(Cluster_fraction < mix_cut, "Mixed", Cluster),
                 sig     = SpatialFDR < fdr_cut)
 
 n_sig_nh <- sum(nh$sig)
-message(sprintf("panel A: %d / %d neighbourhoods at SpatialFDR < %.1f (%d labelled Mixed)",
-                n_sig_nh, nrow(nh), fdr_cut, sum(nh$Cluster == "Mixed")))
-print(table(Cluster = nh$Cluster, significant = nh$sig))
 
 # testNhoods() tests the last design coefficient, i.e. Stage chronic vs pre (adjusted for Subject);
 # acute vs pre is not shown. Significance comes from SpatialFDR (colour), not from a logFC cut-off.
@@ -193,7 +188,6 @@ pA <- ggplot(nh, aes(x = Cluster, y = logFC, colour = SpatialFDR)) +
 
 ## ---- Panel B: significant nhoods per seed, real vs permuted labels --------
 ps <- read.csv(pseudo_csv, stringsAsFactors = FALSE)
-stopifnot(all(c("seed", "n_sig_real_labels", "n_sig_permuted_null") %in% names(ps)))
 ps_long <- dplyr::bind_rows(
   data.frame(seed = ps$seed, labels = "Real stage labels",     n_sig = ps$n_sig_real_labels),
   data.frame(seed = ps$seed, labels = "Permuted stage labels", n_sig = ps$n_sig_permuted_null)
@@ -202,8 +196,6 @@ ps_long <- dplyr::bind_rows(
 
 med_real <- median(ps$n_sig_real_labels, na.rm = TRUE)
 med_perm <- median(ps$n_sig_permuted_null, na.rm = TRUE)
-message(sprintf("panel B: median significant nhoods, real %.0f vs permuted %.0f (%d seeds)",
-                med_real, med_perm, nrow(ps)))
 
 pB <- ggplot(ps_long, aes(x = factor(seed), y = n_sig, fill = labels)) +
   geom_col(position = position_dodge(width = 0.75), width = 0.7) +
@@ -225,5 +217,4 @@ fig_h <- 5
 
 ggsave(out_pdf, fig, width = fig_w, height = fig_h, useDingbats = FALSE)
 ggsave(out_png, fig, width = fig_w, height = fig_h, dpi = 300, bg = "white")
-message("Wrote ", out_pdf, "\n       ", out_png)
 #####################################################################

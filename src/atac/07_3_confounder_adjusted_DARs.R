@@ -88,7 +88,7 @@ if (all(is.na(donor_sex$Donor_ID))) {
 
 ## ---- 1. Per-sample QC metrics from the ArchR project ------------------------
 archr_dir <- "/icbb/projects/igunduz/archr_projects/icbb/projects/igunduz/archr_project_011023/"
-source("/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/utils/archr_utils.R")  # loadArchRProjectForce: missing GroupCoverages
+source("/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/utils/archr_utils.R")
 project <- loadArchRProjectForce(archr_dir)
 
 qc_by_sample <- getCellColData(project,
@@ -266,7 +266,7 @@ run_adjusted <- function(anaDir_existing, cell, comp, extra_adj = character(0),
 ## ---- 2b. Compare an adjusted run against its unadjusted counterpart ---------
 # Split out so a cached fit can be summarised without refitting.
 compare_adjusted <- function(anaDir_existing, cell, comp, ana_adj, set_name) {
-  # "diffTab_<i>_" only: "diffTab.*" also caught diffTabChromVar_*, which sort() puts first in a C locale
+  # DAR tables only, not diffTabChromVar_*
   read_diff <- function(dir) {
     f <- list.files(dir, pattern = "^diffTab_[0-9]+_archrPeaks.*\\.tsv$",
       recursive = TRUE, full.names = TRUE

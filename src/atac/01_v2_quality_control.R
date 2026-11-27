@@ -31,6 +31,7 @@ if (is.na(repo_dir)) {
 }
 message("repo_dir: ", repo_dir)
 suppTables <- file.path(repo_dir, "sample_annots/All_Supplementary_Tables.xlsx")
+source(file.path(repo_dir, "utils/helpers.R"))
 n_dims     <- 10                                     # top dimensions to test
 embeddings_to_test <- c("IterativeLSI", "Harmony")   # pre- and post-correction
 outputDir  <- Sys.getenv("EXPOSURE_ATLAS_ARCHR",
@@ -99,6 +100,11 @@ covar <- readxl::read_excel(suppTables, sheet = "Table S1") %>%
     Sex = factor(Sex),
     Age = as.numeric(Age)
   )
+
+# OP sex from the snmC annotation (mistranscribed in Table S1)
+op <- covar$exposure_type == "OP"
+covar$Sex[op] <- op_subject_meta(covar$arrow_name[op],
+  file.path(repo_dir, "sample_annots/allc_full_sampleannot_290823.tsv"))$Sex
 
 # Age/sex recovered for C19; sampling day is relative to onset per cohort.
 
