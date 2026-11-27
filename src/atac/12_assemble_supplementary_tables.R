@@ -196,6 +196,12 @@ comp_supp <- read.csv(comp_csv, stringsAsFactors = FALSE) %>%
 
 # (b) snmC-seq per-cell annotation (Table S16); drops the row-number and absolute-path columns
 allc_raw <- read.csv(allc_csv, stringsAsFactors = FALSE, check.names = FALSE)
+# sample, condition and age from allc_full (shifted in the final csv)
+full_annot <- read.delim(file.path(annot, "allc_full_sampleannot_290823.tsv"), stringsAsFactors = FALSE)
+i <- match(allc_raw$Cell_UID, full_annot$Cell_UID)
+allc_raw$Common_Minimal_Informative_ID[!is.na(i)] <- full_annot$CommonMinID[i[!is.na(i)]]
+allc_raw$condition[!is.na(i)] <- full_annot$condition[i[!is.na(i)]]
+allc_raw$age[!is.na(i)] <- full_annot$sample_age[i[!is.na(i)]]
 drop_cols <- c("", "X", "allC_FilePathfull")
 allc_supp <- allc_raw[, !colnames(allc_raw) %in% drop_cols, drop = FALSE]
 
@@ -268,7 +274,7 @@ allc_keyed <- allc_supp %>%
     ),
     `Exposure level` = dplyr::case_when(
       Cohort == "COVID-19" ~ dplyr::recode(part(.sid, 2), S = "severe", nS = "mild"),
-      Cohort == "OP"       ~ part(.sid, 3),
+      Cohort == "OP"       ~ sub("^OP_", "", condition),
       Cohort == "Control"  ~ "healthy",
       TRUE                 ~ NA_character_
     ),

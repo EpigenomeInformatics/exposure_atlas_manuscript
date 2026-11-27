@@ -1347,6 +1347,94 @@ ggsave(p_assoc_ct,
 )
 
 #####################################################################
+# ANNOTATION STABILITY WITHOUT HARMONY (R2, R3)
+#####################################################################
+# uncorrected clusters from 02_cluster_and_batch.R; recomputed in memory if missing
+if (!"Clusters" %in% colnames(project@cellColData)) {
+  project <- addClusters(input = project, reducedDims = "IterativeLSI", method = "Seurat",
+                         name = "Clusters", resolution = 0.8, force = TRUE)
+}
+cc <- as.data.frame(project@cellColData) %>%
+  dplyr::filter(!sample_exposure_group %in% c("BA_na", "BA_vac")) %>%
+  dplyr::mutate(cohort = dplyr::recode(as.character(sample_exposure_type), C19 = "COVID-19"))
+
+stab_ari <- dplyr::bind_rows(
+  data.frame(cohort = "All", n_cells = nrow(cc),
+             ARI = mclust::adjustedRandIndex(cc$Clusters_0.8, cc$Clusters)),
+  cc %>%
+    dplyr::group_by(cohort) %>%
+    dplyr::summarise(n_cells = dplyr::n(), ARI = mclust::adjustedRandIndex(Clusters_0.8, Clusters),
+                     .groups = "drop")
+)
+write.csv(stab_ari, file.path(repo_dir, "figures/annotation_stability_ari.csv"), row.names = FALSE)
+
+# each uncorrected cluster takes its majority cell type
+unc_major <- cc %>%
+  dplyr::count(Clusters, ClusterCellTypes) %>%
+  dplyr::group_by(Clusters) %>%
+  dplyr::slice_max(n, n = 1, with_ties = FALSE) %>%
+  dplyr::ungroup() %>%
+  dplyr::select(Clusters, unc_type = ClusterCellTypes)
+
+# per sample and cell type: recovered without Harmony, label transfer (IterativeLSI) agreement
+conf <- cc %>%
+  dplyr::mutate(recovered = unc_major$unc_type[match(Clusters, unc_major$Clusters)] == ClusterCellTypes,
+                agrees = predictedGroupAtlas == ClusterCellTypes) %>%
+  dplyr::group_by(Sample, cohort, exposure_group = sample_exposure_group, cell_type = ClusterCellTypes) %>%
+  dplyr::summarise(n_cells = dplyr::n(),
+                   frac_recovered_without_harmony = mean(recovered),
+                   frac_label_transfer_agrees = mean(agrees),
+                   median_label_transfer_score = median(predictedScoreAtlas),
+                   .groups = "drop")
+write.csv(conf, file.path(repo_dir, "figures/annotation_confidence_per_sample.csv"), row.names = FALSE)
+
+ct_unc <- cc %>%
+  dplyr::count(ClusterCellTypes, Clusters) %>%
+  dplyr::group_by(ClusterCellTypes) %>%
+  dplyr::mutate(frac = n / sum(n)) %>%
+  dplyr::ungroup() %>%
+  dplyr::left_join(unc_major, by = "Clusters")
+write.csv(ct_unc, file.path(repo_dir, "figures/annotation_celltype_vs_uncorrected_clusters.csv"), row.names = FALSE)
+
+theme_resp <- theme_classic(base_size = 11) +
+  theme(panel.grid.major = element_line(colour = "grey85", linewidth = 0.3),
+        plot.title = element_text(face = "bold", hjust = 0, size = 13),
+        strip.background = element_blank(),
+        strip.text = element_text(face = "bold"))
+cohort_cols <- c("COVID-19" = "#3b6ea5", "HIV" = "#c1741f", "Influenza" = "#4f8a5b", "OP" = "#7a5c9e")
+
+ct_levels  <- sort(unique(cc$ClusterCellTypes))
+unc_levels <- unc_major$Clusters[order(match(unc_major$unc_type, ct_levels))]
+pA <- ggplot(ct_unc, aes(x = factor(Clusters, levels = unc_levels),
+                         y = factor(ClusterCellTypes, levels = rev(ct_levels)), fill = frac)) +
+  geom_tile(colour = "white") +
+  scale_fill_gradient(low = "white", high = "#4d004b", limits = c(0, 1), name = "Fraction of\ncell type") +
+  labs(title = "A", x = "Clusters without Harmony (IterativeLSI)", y = "Cell type (Harmony clusters)") +
+  theme_resp +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))
+
+conf_long <- conf %>%
+  dplyr::filter(n_cells >= 20) %>%
+  tidyr::pivot_longer(c(frac_recovered_without_harmony, frac_label_transfer_agrees),
+                      names_to = "metric", values_to = "frac") %>%
+  dplyr::mutate(metric = dplyr::recode(metric,
+    frac_recovered_without_harmony = "Same cell type without Harmony",
+    frac_label_transfer_agrees = "Label transfer (uncorrected) agrees"))
+pB <- ggplot(conf_long, aes(x = factor(cell_type, levels = ct_levels), y = frac)) +
+  geom_boxplot(outlier.shape = NA, fill = "grey95") +
+  geom_jitter(aes(colour = cohort), width = 0.2, height = 0, size = 1.2, alpha = 0.8) +
+  facet_wrap(~metric, ncol = 1) +
+  scale_colour_manual(values = cohort_cols, name = NULL) +
+  scale_y_continuous(limits = c(0, 1)) +
+  labs(title = "B", x = NULL, y = "Fraction of cells per sample") +
+  theme_resp +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "bottom")
+
+fig_stab <- patchwork::wrap_plots(pA, pB, ncol = 1, heights = c(1, 1.4))
+ggsave(file.path(repo_dir, "figures/response_figure_4_harmony.pdf"), fig_stab, width = 10, height = 11, useDingbats = FALSE)
+ggsave(file.path(repo_dir, "figures/response_figure_4_harmony.png"), fig_stab, width = 10, height = 11, dpi = 300, bg = "white")
+
+#####################################################################
 # CONSOLE SUMMARY
 #####################################################################
 print(subset(assoc_df, p_adj < 0.05,
