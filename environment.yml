@@ -153,3 +153,4 @@ dependencies:
   # optional
   # - r-shiny             # ArchRBrowser
   # jmuOutlier (12_one_vs_other.R) is CRAN-only: install.packages("jmuOutlier")
+  # cptcity (heatmap palettes in 07_C19_mTFR_plots.R, 08_cor_analysis.R): install.packages("cptcity")

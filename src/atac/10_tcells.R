@@ -34,7 +34,7 @@ build_project <- !file.exists(hiv_rds)
 
 if (build_project) {
 
-echo_full <- ArchR::loadArchRProject(outputDir, showLogo = FALSE)
+echo_full <- loadArchRProjectForce(outputDir)
 
 # Get the cell data from echo
 cell_data <- as.data.frame(echo_full@cellColData) %>%
@@ -502,6 +502,74 @@ write.csv(comp_means,
 
 
 #####################################################################
+# Marker cutoffs and exhaustion signature (R3)
+#####################################################################
+# non-imputed gene-score statistics (markersGS) for identity and exhaustion genes, at several cutoffs
+key_genes <- c("CTLA4", "HAVCR2", "PDCD1", "TIGIT", "LAG3", "TOX", "ENTPD1", "CXCL13", "TNFRSF9", "NCAM1",
+               "CD8A", "CD8B", "CD4", "FOXP3", "IL2RA", "ZBTB16", "KLRB1", "RORC")
+ms_names <- rowData(markersGS)$name
+marker_stats <- do.call(rbind, lapply(colnames(markersGS), function(cl) {
+  data.frame(cluster = cl, gene = ms_names,
+             Log2FC = assays(markersGS)$Log2FC[, cl], FDR = assays(markersGS)$FDR[, cl],
+             MeanDiff = assays(markersGS)$MeanDiff[, cl])
+})) %>%
+  dplyr::filter(gene %in% key_genes) %>%
+  dplyr::mutate(S9_FDR0.01_LFC0.5 = FDR <= 0.01 & Log2FC >= 0.5,
+                FDR0.05_LFC0.25 = FDR <= 0.05 & Log2FC >= 0.25,
+                FDR0.1_LFC0.25 = FDR <= 0.1 & Log2FC >= 0.25)
+write.csv(marker_stats, paste0(fig_dir, "tex_marker_stats_cutoffs.csv"), row.names = FALSE)
+
+# Table S9 candidate at a lower Log2FC cutoff
+s9_lax <- getMarkers(markersGS, cutOff = "FDR <= 0.05 & Log2FC >= 0.25")
+s9_lax <- do.call(rbind, lapply(names(s9_lax), function(cl) cbind(group_name = cl, as.data.frame(s9_lax[[cl]]))))
+write.csv(s9_lax, paste0(fig_dir, "tex_cluster_markers_FDR0.05_LFC0.25.csv"), row.names = FALSE)
+
+# multi-marker exhaustion score: mean of z-scored non-imputed gene activity
+exh_genes <- intersect(c("PDCD1", "HAVCR2", "TIGIT", "LAG3", "CTLA4", "TOX", "ENTPD1", "CXCL13"), gs_rownames)
+exh_z <- t(scale(t(as.matrix(assay(gsm)[match(exh_genes, gs_rownames), , drop = FALSE]))))
+exh_df <- data.frame(Cluster = clusters_by_cell, score = colMeans(exh_z, na.rm = TRUE),
+                     Subject = unname(sample_to_subject[sub("#.*", "", cell_ids)]))
+exh_stats <- do.call(rbind, lapply(sort(unique(exh_df$Cluster)), function(cl) {
+  inside <- exh_df$Cluster == cl
+  subj <- exh_df %>%
+    dplyr::group_by(Subject) %>%
+    dplyr::summarise(d = mean(score[Cluster == cl]) - mean(score[Cluster != cl]), .groups = "drop")
+  data.frame(cluster = cl, n_cells = sum(inside),
+             mean_score = mean(exh_df$score[inside]), mean_score_other = mean(exh_df$score[!inside]),
+             p_value = wilcox.test(exh_df$score[inside], exh_df$score[!inside])$p.value,
+             n_subjects_higher = sum(subj$d > 0, na.rm = TRUE))
+}))
+exh_stats$p_adj <- p.adjust(exh_stats$p_value, method = "bonferroni")
+write.csv(exh_stats, paste0(fig_dir, "tex_exhaustion_signature.csv"), row.names = FALSE)
+
+theme_resp <- theme_classic(base_size = 11) +
+  theme(panel.grid.major = element_line(colour = "grey85", linewidth = 0.3),
+        plot.title = element_text(face = "bold", hjust = 0, size = 13))
+subj_means <- exh_df %>%
+  dplyr::group_by(Cluster, Subject) %>%
+  dplyr::summarise(score = mean(score), .groups = "drop")
+pA_exh <- ggplot(exh_df, aes(x = factor(Cluster, levels = paste0("C", 1:6)), y = score)) +
+  geom_violin(aes(fill = Cluster), scale = "width", linewidth = 0.2) +
+  geom_point(data = subj_means, aes(colour = Subject), size = 2,
+             position = position_jitter(width = 0.15, height = 0, seed = 1)) +
+  scale_fill_manual(values = tex_palette, guide = "none") +
+  scale_colour_manual(values = colorPalette) +
+  labs(title = "A", x = "HIV CD8+ memory T-cell cluster (C1, C2 = Tex)", y = "Exhaustion signature score") +
+  theme_resp
+dot_genes <- c("PDCD1", "HAVCR2", "TIGIT", "LAG3", "CTLA4", "TOX", "ENTPD1", "CXCL13", "TNFRSF9")
+pB_exh <- ggplot(dplyr::filter(marker_stats, gene %in% dot_genes),
+                 aes(x = cluster, y = factor(gene, levels = rev(dot_genes)),
+                     colour = Log2FC, size = pmin(-log10(FDR), 20))) +
+  geom_point() +
+  scale_colour_gradient2(low = "#3b6ea5", mid = "grey90", high = "#c0392b", midpoint = 0) +
+  scale_size_continuous(name = "-log10 FDR\n(capped at 20)") +
+  labs(title = "B", x = "Cluster", y = NULL) +
+  theme_resp
+fig_exh <- patchwork::wrap_plots(pA_exh, pB_exh, ncol = 2, widths = c(1.3, 1))
+ggsave(paste0(fig_dir, "response_figure_5_tex.pdf"), fig_exh, width = 12, height = 5, useDingbats = FALSE)
+ggsave(paste0(fig_dir, "response_figure_5_tex.png"), fig_exh, width = 12, height = 5, dpi = 300, bg = "white")
+
+#####################################################################
 # Add peak matrix and motif annotations
 #####################################################################
 project$TexClusters <- ifelse(project$ClustersHIV %in% c("C1","C2"), "Tex", project$ClustersHIV)
@@ -604,6 +672,7 @@ motif_positions <- motifmatchr::matchMotifs(
 )
 diff_peaks_gr <- getMarkers(markerTest, cutOff = "FDR <= 0.1 & abs(Log2FC) >= 1", returnGR = TRUE)$Tex
 saveRDS(diff_peaks_gr, file = paste0(outputDir, "diff_peaks_tex.rds"))
+write.csv(as.data.frame(diff_peaks_gr), paste0(fig_dir, "tex_diff_peaks_FDR0.1_LFC1.csv"), row.names = FALSE)
 
 # collapse all FOXP-family motif matches into a single family-level peak set
 foxp_cols <- seq_len(ncol(motif_positions))
@@ -763,7 +832,7 @@ tcell_palette <- c(
 
 # `project` is the HIV subset here, so reload the full atlas if needed
 if (!exists("echo_full")) {
-  echo_full <- ArchR::loadArchRProject(outputDir, showLogo = FALSE)
+  echo_full <- loadArchRProjectForce(outputDir)
 }
 
 cd_all <- as.data.frame(getCellColData(echo_full, select = "ClusterCellTypes"))

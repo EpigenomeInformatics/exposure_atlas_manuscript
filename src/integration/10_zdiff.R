@@ -48,6 +48,8 @@ sannot_dir <- "/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/sampl
 #####################################################################################
 # Differential analysis for T-cell subsets using full-pseudobulks
 #####################################################################################
+# mTFR differential tests are saved; rerun only when missing
+if (!file.exists(file.path(sannot_dir, "diff_res_TC_two.sided.rds"))) {
 mtfr_dir <- "/icbb/projects/igunduz/mTFR_bias_fix_v3/all_pseudobulks_310824/jaspar2020_distal/"
 result <- list.files(mtfr_dir, pattern = "deviations.RDS", full.names = TRUE)
 
@@ -91,6 +93,7 @@ tc_result <- differential_deviation_test(
   padjMethod = "BH"
 )
 saveRDS(tc_result, file.path(sannot_dir, "diff_res_TC_two.sided.rds"))
+}
 
 ######################################################################################
 # Compute z-diff for Th-Naive and Th-Mem, and Tc-Naive and Tc-Mem
@@ -165,9 +168,11 @@ saveRDS(diff_df, file.path(sannot_dir, "group_diff_tcmem_mtfr.rds"))
 
 # Load archr project
 outputDir <- "/icbb/projects/igunduz/archr_300824/icbb/projects/igunduz/archr_project_011023"
-project <- ArchR::loadArchRProject(outputDir, showLogo = FALSE)
+source("/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/utils/archr_utils.R")
+project <- loadArchRProjectForce(outputDir)
 # annot_acc <- readRDS("/icbb/projects/igunduz/DARPA_analysis/artemis_031023/cell_matching/annot_acc_cellType.rds")
 annot_acc <- readRDS("/icbb/projects/igunduz/DARPA_analysis/artemis_031023/cell_matching/annot_acc_nearest_meth_for_acc.rds")
+cohort_of <- setNames(as.character(project$sample_exposure_type), project$cellNames)
 
 # Subset the cells
 idxSample <- BiocGenerics::which(project$cellNames %in% rownames(annot_acc))
@@ -398,3 +403,74 @@ mem_vs_naive <- dplyr::bind_rows(lapply(c(CD4 = "thmem", CD8 = "tcmem"), functio
 write.csv(mem_vs_naive, file.path(plot_dir, "mtfr_memory_vs_naive_paired_wilcox.csv"), row.names = FALSE)
 
 #####################################################################
+# Cross-modality concordance and high-concordance sensitivity (R3)
+#####################################################################
+# methylation label expected for each accessibility T-cell type, and the reverse
+meth_match <- list(T_naive = c("Th-Naive", "Tc-Naive"), T_mem_CD4 = "Th-Mem", T_mem_CD8 = "Tc-Mem")
+acc_match <- c("Th-Naive" = "T_naive", "Tc-Naive" = "T_naive", "Th-Mem" = "T_mem_CD4", "Tc-Mem" = "T_mem_CD8")
+annot_meth <- readRDS("/icbb/projects/igunduz/DARPA_analysis/artemis_031023/cell_matching/annot_meth_nearest_acc_for_meth.rds")
+
+acc_t <- annot_acc[annot_acc$class %in% names(meth_match), ]
+acc_t$concordant <- mapply(function(a, m) m %in% meth_match[[a]], as.character(acc_t$class), as.character(acc_t$mapped_cell_class))
+acc_t$cohort <- cohort_of[rownames(acc_t)]
+meth_t <- annot_meth[annot_meth$class %in% names(acc_match), ]
+meth_t$concordant <- as.character(meth_t$mapped_cell_class) == acc_match[as.character(meth_t$class)]
+meth_t$cohort <- cohort_of[meth_t$mapped_cell]
+
+summ_conc <- function(d, direction) {
+  d$population <- as.character(d$class)
+  by_cohort <- d %>%
+    dplyr::group_by(population, cohort) %>%
+    dplyr::summarise(n_cells = dplyr::n(), frac_concordant = mean(concordant), .groups = "drop")
+  all_cohorts <- d %>%
+    dplyr::group_by(population) %>%
+    dplyr::summarise(cohort = "All", n_cells = dplyr::n(), frac_concordant = mean(concordant), .groups = "drop")
+  dplyr::bind_rows(by_cohort, all_cohorts) %>% dplyr::mutate(direction = direction)
+}
+conc <- dplyr::bind_rows(summ_conc(acc_t, "accessibility cell -> nearest methylation cell"),
+                         summ_conc(meth_t, "methylation cell -> nearest accessibility cell"))
+write.csv(conc, file.path(plot_dir, "crossmodal_tcell_concordance.csv"), row.names = FALSE)
+
+# Figure 4D chromVAR differences recomputed on concordant accessibility cells only
+motif_names <- rowData(pseudo_chrom)$name
+hc <- colnames(pseudo_chrom) %in% rownames(acc_t)[acc_t$concordant]
+hc_means <- sapply(c("T_naive", "T_mem_CD4", "T_mem_CD8"), function(ct) {
+  rowMeans(z_scores[, cell_types == ct & hc, drop = FALSE], na.rm = TRUE)
+})
+rownames(hc_means) <- motif_names
+hc_diffs <- dplyr::bind_rows(lapply(c(CD4 = "T_mem_CD4", CD8 = "T_mem_CD8"), function(mem) {
+  full <- readRDS(file.path(sannot_dir, paste0("group_diff_", tolower(sub("T_mem_", "", mem)), "tmem_cvar.rds")))
+  data.frame(motif = rownames(full), diff_all = full$group_diff,
+             diff_concordant = hc_means[rownames(full), "T_naive"] - hc_means[rownames(full), mem],
+             n_naive = sum(cell_types == "T_naive" & hc), n_memory = sum(cell_types == mem & hc))
+}), .id = "lineage")
+write.csv(hc_diffs, file.path(plot_dir, "crossmodal_highconcordance_motif_diffs.csv"), row.names = FALSE)
+hc_summary <- hc_diffs %>%
+  dplyr::group_by(lineage) %>%
+  dplyr::summarise(n_motifs = dplyr::n(), n_naive = dplyr::first(n_naive), n_memory = dplyr::first(n_memory),
+                   pearson_r = cor(diff_all, diff_concordant, use = "complete.obs"),
+                   sign_agreement = mean(sign(diff_all) == sign(diff_concordant), na.rm = TRUE), .groups = "drop")
+write.csv(hc_summary, file.path(plot_dir, "crossmodal_highconcordance_summary.csv"), row.names = FALSE)
+
+theme_resp <- theme_classic(base_size = 11) +
+  theme(panel.grid.major = element_line(colour = "grey85", linewidth = 0.3),
+        plot.title = element_text(face = "bold", hjust = 0, size = 13),
+        strip.background = element_blank(), strip.text = element_text(face = "bold"))
+pA_conc <- ggplot(dplyr::filter(conc, cohort != "All"), aes(x = population, y = frac_concordant, fill = cohort)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.75) +
+  facet_wrap(~direction, ncol = 1, scales = "free_x") +
+  scale_y_continuous(limits = c(0, 1)) +
+  labs(title = "A", x = NULL, y = "Fraction with matching T-cell label", fill = NULL) +
+  theme_resp
+pB_conc <- ggplot(hc_diffs, aes(x = diff_all, y = diff_concordant)) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed", colour = "grey50") +
+  geom_point(size = 0.8, alpha = 0.6) +
+  facet_wrap(~lineage) +
+  labs(title = "B", x = "chromVAR z difference, naive - memory (all cells)",
+       y = "chromVAR z difference (concordant cells only)") +
+  theme_resp
+fig_conc <- patchwork::wrap_plots(pA_conc, pB_conc, ncol = 2, widths = c(1, 1.3))
+ggsave(file.path(plot_dir, "response_figure_6_crossmodal.pdf"), fig_conc, width = 12, height = 6, useDingbats = FALSE)
+ggsave(file.path(plot_dir, "response_figure_6_crossmodal.png"), fig_conc, width = 12, height = 6, dpi = 300, bg = "white")
+#####################################################################
+

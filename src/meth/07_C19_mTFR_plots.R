@@ -11,6 +11,7 @@ suppressPackageStartupMessages({
   library(circlize)
   library(ComplexHeatmap)
   library(ggplot2)
+  library(ggfortify)
   library(ggrepel)
   library(muLogR)
   library(data.table)
@@ -309,6 +310,11 @@ run_wilcox <- function(mat, group_vec) {
 
 df_scatter$mTFR_pval <- run_wilcox(mtfr_sub, mtfr_groups)
 df_scatter$cVAR_pval <- run_wilcox(cvar_sub, cvar_groups)
+df_scatter$mTFR_padj <- p.adjust(df_scatter$mTFR_pval, method = "BH")
+df_scatter$cVAR_padj <- p.adjust(df_scatter$cVAR_pval, method = "BH")
+write.csv(df_scatter[, c("Motif", "mTFR_diff", "mTFR_pval", "mTFR_padj", "cVAR_diff", "cVAR_pval", "cVAR_padj")],
+          "/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/figures/c19_mono_severe_vs_control_motif_stats.csv",
+          row.names = FALSE)
 
 # --- Significance Status ---
 p_cutoff <- 0.05

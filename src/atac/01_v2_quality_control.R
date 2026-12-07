@@ -1376,6 +1376,23 @@ unc_major <- cc %>%
   dplyr::ungroup() %>%
   dplyr::select(Clusters, unc_type = ClusterCellTypes)
 
+# exposure-group make-up of each uncorrected cluster within each cohort (over-merging of exposure-specific states)
+grp_share <- cc %>%
+  dplyr::count(cohort, sample_exposure_group) %>%
+  dplyr::group_by(cohort) %>%
+  dplyr::mutate(share_in_cohort = n / sum(n)) %>%
+  dplyr::ungroup() %>%
+  dplyr::select(-n)
+unc_exposure <- cc %>%
+  dplyr::count(Clusters, cohort, sample_exposure_group) %>%
+  dplyr::group_by(Clusters, cohort) %>%
+  dplyr::mutate(n_cohort_in_cluster = sum(n), frac_in_cluster = n / n_cohort_in_cluster) %>%
+  dplyr::ungroup() %>%
+  dplyr::left_join(grp_share, by = c("cohort", "sample_exposure_group")) %>%
+  dplyr::left_join(unc_major, by = "Clusters") %>%
+  dplyr::mutate(enrichment = frac_in_cluster / share_in_cohort)
+write.csv(unc_exposure, file.path(repo_dir, "figures/annotation_uncorrected_cluster_exposure.csv"), row.names = FALSE)
+
 # per sample and cell type: recovered without Harmony, label transfer (IterativeLSI) agreement
 conf <- cc %>%
   dplyr::mutate(recovered = unc_major$unc_type[match(Clusters, unc_major$Clusters)] == ClusterCellTypes,
@@ -1433,6 +1450,30 @@ pB <- ggplot(conf_long, aes(x = factor(cell_type, levels = ct_levels), y = frac)
 fig_stab <- patchwork::wrap_plots(pA, pB, ncol = 1, heights = c(1, 1.4))
 ggsave(file.path(repo_dir, "figures/response_figure_4_harmony.pdf"), fig_stab, width = 10, height = 11, useDingbats = FALSE)
 ggsave(file.path(repo_dir, "figures/response_figure_4_harmony.png"), fig_stab, width = 10, height = 11, dpi = 300, bg = "white")
+
+# defining genes per cluster from non-imputed gene scores (R3)
+# only cells present in the arrow files' gene score matrix
+arrow_cells <- unlist(lapply(getArrowFiles(project), ArchR:::.availableCells, subGroup = "GeneScoreMatrix"))
+write.csv(data.frame(cells_analysed = nrow(cc), cells_in_arrows = length(intersect(rownames(cc), arrow_cells))),
+          file.path(repo_dir, "figures/main_cluster_markers_cells_used.csv"), row.names = FALSE)
+markers_cl <- getMarkerFeatures(ArchRProj = project[intersect(rownames(cc), arrow_cells), ], useMatrix = "GeneScoreMatrix", groupBy = "Clusters_0.8",
+                                bias = c("TSSEnrichment", "log10(nFrags)"), testMethod = "wilcoxon",
+                                normBy = "none")  # gene scores are already scaled per cell
+canon_genes <- c("CD3D", "CD4", "CD8A", "CD8B", "CCR7", "SELL", "IL7R", "GZMB", "NKG7", "KLRD1", "NCAM1",
+                 "FCGR3A", "CD14", "LYZ", "CSF1R", "MS4A1", "CD79A", "TCL1A", "IGHD", "CD27", "JCHAIN",
+                 "MZB1", "FCER1A", "CD1C", "ZBTB16", "SLC4A10", "TRDC", "FOXP3", "IL2RA")
+cl_type <- unique(cc[, c("Clusters_0.8", "ClusterCellTypes")])
+mk_names <- rowData(markers_cl)$name
+cluster_markers <- do.call(rbind, lapply(colnames(markers_cl), function(cl) {
+  d <- data.frame(cluster = cl, gene = mk_names, Log2FC = assays(markers_cl)$Log2FC[, cl],
+                  FDR = assays(markers_cl)$FDR[, cl], MeanDiff = assays(markers_cl)$MeanDiff[, cl])
+  d <- d[!is.na(d$FDR) & d$FDR <= 0.05 & d$Log2FC >= 0.25, ]
+  canon <- d[d$gene %in% canon_genes, ]
+  top <- head(d[order(-d$MeanDiff), ], 10)
+  rbind(transform(canon, marker = "canonical"), transform(top[!top$gene %in% canon$gene, ], marker = "top 10"))
+}))
+cluster_markers$cell_type <- cl_type$ClusterCellTypes[match(cluster_markers$cluster, cl_type$Clusters_0.8)]
+write.csv(cluster_markers, file.path(repo_dir, "figures/main_cluster_markers_nonimputed.csv"), row.names = FALSE)
 
 #####################################################################
 # CONSOLE SUMMARY

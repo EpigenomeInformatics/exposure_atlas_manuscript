@@ -68,6 +68,11 @@ modsev_csv   <- "/icbb/projects/igunduz/finalize_echo_050824/C19/moderate_vs_sev
 milo_csv      <- file.path(fig_dir, "milo_hiv_real_results.csv")
 milo_seed_csv <- file.path(fig_dir, "milo_hiv_pseudo_seed_summary.csv")
 sex_lda_csv   <- file.path(fig_dir, "sex_lda_classifier_metrics.csv")
+annot_conf_csv <- file.path(fig_dir, "annotation_confidence_per_sample.csv")
+tex_markers_csv <- file.path(fig_dir, "tex_cluster_markers_FDR0.05_LFC0.25.csv")
+tex_peaks_csv  <- file.path(fig_dir, "tex_diff_peaks_FDR0.1_LFC1.csv")
+cl_markers_csv <- file.path(fig_dir, "main_cluster_markers_nonimputed.csv")
+c19_motif_csv  <- file.path(fig_dir, "c19_mono_severe_vs_control_motif_stats.csv")
 
 ## ---- 1. Final layout --------------------------------------------------------
 final_layout <- tibble::tribble(
@@ -84,7 +89,9 @@ final_layout <- tibble::tribble(
     "clusters was assigned to a cell type using the Jaccard similarity between its",
     "cells and the mapped scRNA-seq labels; reported with the final assigned cell",
     "type and cluster size. Label columns are Jaccard indices (0 to 1), not cell",
-    "counts, so a row does not sum to the cluster size"),
+    "counts, so a row does not sum to the cluster size. Right: defining genes per",
+    "cluster from non-imputed gene scores (canonical markers and the top 10 by mean",
+    "difference; Wilcoxon test with matched background, FDR <= 0.05, log2FC >= 0.25)"),
   "Table S4",    paste(
     "Association of the IterativeLSI and Harmony dimensions with known covariates",
     "at the sample x cell-type pseudobulk level, the only level at which cell type",
@@ -106,8 +113,13 @@ final_layout <- tibble::tribble(
     "(~ Exposure + Donor, donor fitted where the design supports it): median",
     "fraction of within-cell-type variance for exposure, donor and residual,",
     "with the number of pseudobulk profiles per lineage"),
-  "Table S9",    "Differentially accessible genes in different clusters within CD8+ T cells",
-  "Table S10",   "Differentially accessible cCREs in different clusters within CD8+ T cells",
+  "Table S9",    paste(
+    "Differential gene activity (non-imputed gene scores) of each CD8+ memory T-cell",
+    "subcluster in the HIV cohort against the other subclusters (Wilcoxon test with TSS",
+    "enrichment and fragment-count matched background; FDR <= 0.05, log2FC >= 0.25)"),
+  "Table S10",   paste(
+    "Differentially accessible cCREs in exhausted (C1, C2) versus other CD8+ memory T cells",
+    "in the HIV cohort (Wilcoxon test with matched background; FDR <= 0.1, |log2FC| >= 1)"),
   "Table S11",   paste(
     "Differentially accessible cCREs for COVID-19 severe vs control in CD14+ monocytes;",
     "the columns to the right summarise their overlap with the moderate vs control DARs:",
@@ -156,7 +168,18 @@ final_layout <- tibble::tribble(
     "the majority cluster and its share of cells, log2 fold change chronic vs pre-infection",
     "(edgeR quasi-likelihood, ~ Subject + Stage, 12 samples), P value, FDR and spatial FDR.",
     "Right: neighbourhoods at spatial FDR < 0.1 per pseudo-replicate seed with real",
-    "and within-subject permuted stage labels")
+    "and within-subject permuted stage labels"),
+  "Table S23",   paste(
+    "Cell-type annotation without batch correction, per sample and cell type: number of",
+    "cells, fraction assigned to the same cell type when clustering the uncorrected",
+    "IterativeLSI embedding, fraction whose scRNA-seq label transfer (uncorrected",
+    "embedding) agrees with the final annotation, and the median label-transfer score"),
+  "Table S24",   paste(
+    "Per-motif TF activity statistics behind the footprint figures. Memory minus naive",
+    "in CD4+ and CD8+ T cells (Figure 4D, Supplementary Figure 8): z-score difference and",
+    "P values from the two-sided parametric tests of chromVAR differentialDeviations and its",
+    "methylTFR adaptation, BH-adjusted. Severe COVID-19 minus control in CD14+ monocytes",
+    "(Figure 5D): z-score difference and two-sided Wilcoxon rank-sum P values, BH-adjusted")
 )
 
 # lookup: final sheet name -> sheet name in supp_in (unlisted sheets written fresh)
@@ -404,9 +427,35 @@ milo_seed_supp <- data.frame(
   check.names = FALSE
 )
 
+# (h) per-motif statistics behind the footprint figures (Table S24)
+fp_tcell <- dplyr::bind_rows(lapply(list(CD4 = c("thmem", "TH", "cd4tmem"), CD8 = c("tcmem", "TC", "cd8tmem")), function(f) {
+  g_m <- readRDS(file.path(annot, paste0("group_diff_", f[1], "_mtfr.rds")))
+  d_m <- readRDS(file.path(annot, paste0("diff_res_", f[2], "_two.sided.rds")))
+  g_c <- readRDS(file.path(annot, paste0("group_diff_", f[3], "_cvar.rds")))
+  d_c <- readRDS(file.path(annot, paste0("diff_res_", f[3], "_cvar.rds")))
+  m <- rownames(g_m)
+  data.frame(motif = m,
+             methylTFR_diff = -g_m$diff, methylTFR_p = d_m[m, "p_value"], methylTFR_padj = d_m[m, "p_value_adjusted"],
+             chromVAR_diff = -g_c[m, "group_diff"], chromVAR_p = d_c[m, "p_value"], chromVAR_padj = d_c[m, "p_value_adjusted"])
+}), .id = "lineage") %>%
+  dplyr::mutate(comparison = paste(lineage, "T cells, memory minus naive")) %>%
+  dplyr::select(-lineage)
+fp_mono <- read.csv(c19_motif_csv, stringsAsFactors = FALSE) %>%
+  dplyr::transmute(comparison = "CD14+ monocytes, severe COVID-19 minus control", motif = Motif,
+                   methylTFR_diff = mTFR_diff, methylTFR_p = mTFR_pval, methylTFR_padj = mTFR_padj,
+                   chromVAR_diff = cVAR_diff, chromVAR_p = cVAR_pval, chromVAR_padj = cVAR_padj)
+fp_stats <- dplyr::bind_rows(fp_tcell, fp_mono) %>%
+  dplyr::mutate(TF = sub("^[^_]*_", "", motif)) %>%
+  dplyr::relocate(comparison, TF, motif)
+write.csv(fp_stats, file.path(fig_dir, "footprint_motif_stats.csv"), row.names = FALSE)
+
 new_content <- list(
   "Table S2"   = read.csv(sex_lda_csv, stringsAsFactors = FALSE),
+  "Table S9"   = read.csv(tex_markers_csv, stringsAsFactors = FALSE),
+  "Table S10"  = read.csv(tex_peaks_csv, stringsAsFactors = FALSE),
   "Table S22"  = milo_supp,
+  "Table S23"  = read.csv(annot_conf_csv, stringsAsFactors = FALSE),
+  "Table S24"  = fp_stats,
   "Table S3"   = jacc_supp,
   "Table S4"   = ct_assoc_supp,
   "Table S6"   = comp_supp,
@@ -476,6 +525,10 @@ if (!(all(names(new_content) %in% names(wb)) &&
   openxlsx::writeData(wb, "Table S22", milo_seed_supp, startCol = ncol(milo_supp) + 2,
                       headerStyle = hdr)
   openxlsx::setColWidths(wb, "Table S22", cols = ncol(milo_supp) + 2:4, widths = c(22, 24, 28))
+
+  # S3: defining genes per cluster, two columns right of the Jaccard table
+  openxlsx::writeData(wb, "Table S3", read.csv(cl_markers_csv, stringsAsFactors = FALSE),
+                      startCol = ncol(jacc_supp) + 2, headerStyle = hdr)
 
   # S21 is carried over with log2FC stored as text with a decimal comma
   s21 <- openxlsx::readWorkbook(wb, "Table S21")
