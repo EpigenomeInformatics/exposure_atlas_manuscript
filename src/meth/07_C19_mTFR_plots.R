@@ -318,8 +318,8 @@ write.csv(df_scatter[, c("Motif", "mTFR_diff", "mTFR_pval", "mTFR_padj", "cVAR_d
 
 # --- Significance Status ---
 p_cutoff <- 0.05
-mtfr_is_sig <- !is.na(df_scatter$mTFR_pval) & df_scatter$mTFR_pval < p_cutoff
-cvar_is_sig <- !is.na(df_scatter$cVAR_pval) & df_scatter$cVAR_pval < p_cutoff
+mtfr_is_sig <- !is.na(df_scatter$mTFR_padj) & df_scatter$mTFR_padj < p_cutoff
+cvar_is_sig <- !is.na(df_scatter$cVAR_padj) & df_scatter$cVAR_padj < p_cutoff
 
 df_scatter$Status <- "Not Differential"
 df_scatter$Status[mtfr_is_sig & cvar_is_sig]   <- "Differential in both"
@@ -340,7 +340,7 @@ df_scatter$max_pval <- pmax(df_scatter$mTFR_pval, df_scatter$cVAR_pval, na.rm = 
 # Select Top 25 based on P-VALUES (Smallest is best)
 top_both <- head(df_scatter[df_scatter$Status == "Differential in both", ][order(df_scatter[df_scatter$Status == "Differential in both", ]$max_pval), "Motif"], 25)
 top_cvar <- head(df_scatter[df_scatter$Status == "Differential in cVAR", ][order(df_scatter[df_scatter$Status == "Differential in cVAR", ]$cVAR_pval), "Motif"], 25)
-top_mtfr <- head(df_scatter[df_scatter$Status == "Differential in mTFR", ][order(df_scatter[df_scatter$Status == "Differential in mTFR", ]$mTFR_pval), "Motif"], 25)
+top_mtfr <- head(df_scatter[df_scatter$Status == "Differential in mTFR", ][order(df_scatter[df_scatter$Status == "Differential in mTFR", ]$mTFR_pval, -abs(df_scatter[df_scatter$Status == "Differential in mTFR", ]$mTFR_diff)), "Motif"], 25)
 
 candidate_motifs <- c(top_both, top_cvar, top_mtfr)
 
@@ -367,7 +367,7 @@ df_scatter$Clean_Name <- sub(".*_", "", df_scatter$Motif)
 
 # Label 1: Filtered (Intersection of Candidates AND User List)
 df_scatter$Label_Filtered <- ifelse(
-  (df_scatter$Motif %in% candidate_motifs) & (df_scatter$Clean_Name %in% user_target_list), 
+  (df_scatter$Status != "Not Differential") & (df_scatter$Clean_Name %in% user_target_list), 
   df_scatter$Clean_Name, 
   ""
 )
