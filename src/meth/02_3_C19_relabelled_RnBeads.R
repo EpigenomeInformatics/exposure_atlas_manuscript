@@ -15,6 +15,25 @@ suppressPackageStartupMessages({
 repo_dir <- "/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript"
 source(file.path(repo_dir, "utils/createPseudoBulks.R"))
 
+# helpers createPseudoBulks expects in the global environment
+mcParseR <- function(pattern) {
+  IUPAC_table <- c("A" = "A", "T" = "T", "C" = "C", "G" = "G", "R" = "AG", "Y" = "CT", "S" = "GC", "W" = "AT",
+                   "K" = "GT", "M" = "AC", "B" = "CGT", "D" = "AGT", "H" = "ATC", "V" = "ACG", "N" = "ATCGN")
+  if (pattern == "CGN") return(c("CGA", "CGC", "CGG", "CGT"))
+  positions <- vector()
+  for (base in unlist(strsplit(toupper(pattern), split = ""))) {
+    pos <- as.character(IUPAC_table[base])
+    positions <- c(positions, if (nchar(pos) > 3) unlist(strsplit(pos, split = "")) else pos)
+  }
+  if (NROW(positions) > 3) {
+    beg <- positions[1:2]
+    return(sapply(positions[-c(1:2)], function(i) stringr::str_flatten(c(beg, i)), USE.NAMES = FALSE))
+  }
+  stringr::str_flatten(positions)
+}
+chunkeR <- function(files, size = 50) split(files, ceiling(seq_along(files) / size))
+cleanMem <- function() invisible(gc())
+
 pb_dir <- "/icbb/projects/igunduz/DARPA/data/pseudoBulks/perSample_C19mono_relabelled_131226"
 analysis_dir <- "/icbb/projects/igunduz/DARPA_analysis/rnbeads_C19_mono_relabelled_131226"
 old_dir <- "/icbb/projects/igunduz/DARPA_analysis/rnbeads_C19_monosub_080425_V2/Monocyte/C19_sev_vs_Ctrl/reports"
