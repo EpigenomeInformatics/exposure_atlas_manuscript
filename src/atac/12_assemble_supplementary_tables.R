@@ -41,6 +41,12 @@
 #   S21   Differentially methylated cCREs, COVID-19 CD14+ monocytes
 #   S22   miloR neighbourhood differential abundance, HIV CD8+ T cells
 #         (12b_milo_hiv.R -> figures/milo_hiv_real_results.csv, milo_hiv_pseudo_seed_summary.csv)
+#   S23   Cell-type annotation without batch correction, per sample
+#   S24   Per-motif TF activity statistics behind the footprint figures
+#   S25   Cross-modality concordance of T-cell populations
+#   S26   COVID-19 vs influenza fold-change correlation, permutation null
+#   S27   Marker-gene profiles per batch x exposure group x cell type (01_v3)
+#   S28   Altius vs JASPAR 2020 by motif archetype (13_cvar_analysis.R)
 #####################################################################
 
 suppressPackageStartupMessages({
@@ -73,6 +79,12 @@ tex_markers_csv <- file.path(fig_dir, "tex_cluster_markers_FDR0.05_LFC0.25.csv")
 tex_peaks_csv  <- file.path(fig_dir, "tex_diff_peaks_FDR0.1_LFC1.csv")
 cl_markers_csv <- file.path(fig_dir, "main_cluster_markers_nonimputed.csv")
 c19_motif_csv  <- file.path(fig_dir, "c19_mono_severe_vs_control_motif_stats.csv")
+xmod_csv       <- file.path(fig_dir, "crossmodal_tcell_concordance.csv")
+xmod_hc_csv    <- file.path(fig_dir, "crossmodal_highconcordance_summary.csv")
+flu_null_csv   <- file.path(fig_dir, "l2fc_mono_cd14_c19_vs_flu_null.csv")
+marker_csv     <- file.path(fig_dir, "marker_activity_exposure_summary.csv")
+arch_csv       <- file.path(fig_dir, "motif_collection_archetype_agreement.csv")
+coll_csv       <- file.path(fig_dir, "motif_collection_robustness.csv")
 
 ## ---- 1. Final layout --------------------------------------------------------
 final_layout <- tibble::tribble(
@@ -179,7 +191,28 @@ final_layout <- tibble::tribble(
     "in CD4+ and CD8+ T cells (Figure 4D, Supplementary Figure 8): z-score difference and",
     "P values from the two-sided parametric tests of chromVAR differentialDeviations and its",
     "methylTFR adaptation, BH-adjusted. Severe COVID-19 minus control in CD14+ monocytes",
-    "(Figure 5D): z-score difference and two-sided Wilcoxon rank-sum P values, BH-adjusted")
+    "(Figure 5D): z-score difference and two-sided Wilcoxon rank-sum P values, BH-adjusted"),
+  "Table S25",   paste(
+    "Cross-modality concordance of the T-cell populations in Figure 4, per cohort: fraction",
+    "of accessibility cells whose nearest methylation cell in the CCA embedding comes from the",
+    "matching sorted population, and the reverse. Right: memory minus naive chromVAR differences",
+    "recomputed on concordant accessibility cells only, compared with all cells (Pearson r and",
+    "fraction of motifs with the same sign, 632 JASPAR 2020 motifs)"),
+  "Table S26",   paste(
+    "Correlation of CD14+ monocyte accessibility fold changes between COVID-19 and influenza",
+    "comparisons (25,000 peaks): Pearson r, parametric P value, two-sided empirical P value from",
+    "1,000 peak-label permutations, and the 95th percentile of the permuted r"),
+  "Table S27",   paste(
+    "Canonical marker-gene profiles per batch, exposure group and cell type: number of samples,",
+    "median correlation of each sample's centred marker profile (non-imputed gene scores) with its",
+    "own cell type's mean profile, fraction of samples whose best-matching cell type is their own,",
+    "the top three markers and how many of them are among the cell type's overall top three"),
+  "Table S28",   paste(
+    "Altius versus JASPAR 2020 motif collections, grouped by the archetype clusters of",
+    "Vierstra et al. (v1.0; each JASPAR motif assigned to the archetype of its TF): agreement per",
+    "archetype for cell-type signatures and exposure effects (same sign, Pearson r, number of",
+    "tests with BH-adjusted P < 0.05). Right: z-score difference and adjusted P value per",
+    "archetype, comparison and cell type in each collection")
 )
 
 # lookup: final sheet name -> sheet name in supp_in (unlisted sheets written fresh)
@@ -450,6 +483,10 @@ fp_stats <- dplyr::bind_rows(fp_tcell, fp_mono) %>%
 write.csv(fp_stats, file.path(fig_dir, "footprint_motif_stats.csv"), row.names = FALSE)
 
 new_content <- list(
+  "Table S25"  = read.csv(xmod_csv, stringsAsFactors = FALSE),
+  "Table S26"  = read.csv(flu_null_csv, stringsAsFactors = FALSE),
+  "Table S27"  = read.csv(marker_csv, stringsAsFactors = FALSE),
+  "Table S28"  = read.csv(arch_csv, stringsAsFactors = FALSE, check.names = FALSE),
   "Table S2"   = read.csv(sex_lda_csv, stringsAsFactors = FALSE),
   "Table S9"   = read.csv(tex_markers_csv, stringsAsFactors = FALSE),
   "Table S10"  = read.csv(tex_peaks_csv, stringsAsFactors = FALSE),
@@ -529,6 +566,12 @@ if (!(all(names(new_content) %in% names(wb)) &&
   # S3: defining genes per cluster, two columns right of the Jaccard table
   openxlsx::writeData(wb, "Table S3", read.csv(cl_markers_csv, stringsAsFactors = FALSE),
                       startCol = ncol(jacc_supp) + 2, headerStyle = hdr)
+
+  # S25 and S28: second table two columns right of the first
+  openxlsx::writeData(wb, "Table S25", read.csv(xmod_hc_csv, stringsAsFactors = FALSE),
+                      startCol = ncol(new_content[["Table S25"]]) + 2, headerStyle = hdr)
+  openxlsx::writeData(wb, "Table S28", read.csv(coll_csv, stringsAsFactors = FALSE, check.names = FALSE),
+                      startCol = ncol(new_content[["Table S28"]]) + 2, headerStyle = hdr)
 
   # S21 is carried over with log2FC stored as text with a decimal comma
   s21 <- openxlsx::readWorkbook(wb, "Table S21")

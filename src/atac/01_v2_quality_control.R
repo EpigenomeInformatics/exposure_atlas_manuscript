@@ -1475,61 +1475,6 @@ cluster_markers <- do.call(rbind, lapply(colnames(markers_cl), function(cl) {
 cluster_markers$cell_type <- cl_type$ClusterCellTypes[match(cluster_markers$cluster, cl_type$Clusters_0.8)]
 write.csv(cluster_markers, file.path(repo_dir, "figures/main_cluster_markers_nonimputed.csv"), row.names = FALSE)
 
-# canonical marker activity per sample and cell type, compared across exposure groups (R2)
-project <- addCellColData(project, data = paste(project$ClusterCellTypes, project$Sample, sep = "__"),
-                          name = "ct_sample", cells = getCellNames(project), force = TRUE)
-gs_grp <- getGroupSE(project[intersect(rownames(cc), arrow_cells), ], useMatrix = "GeneScoreMatrix",
-                     groupBy = "ct_sample", divideN = TRUE)
-mk_genes <- canon_genes[canon_genes %in% rowData(gs_grp)$name]
-cc_arrow <- cc[rownames(cc) %in% arrow_cells, ]
-grp_info <- cc_arrow %>%
-  dplyr::count(ct_sample = paste(ClusterCellTypes, Sample, sep = "__"), cell_type = ClusterCellTypes, Sample,
-               cohort, exposure_group = sample_exposure_group, name = "n_cells") %>%
-  dplyr::filter(n_cells >= 20)
-mk_log <- log2(assay(gs_grp)[match(mk_genes, rowData(gs_grp)$name), grp_info$ct_sample, drop = FALSE] + 1)
-rownames(mk_log) <- mk_genes
-mk_c <- mk_log - rowMeans(mk_log)
-ct_sum <- sapply(split(grp_info$ct_sample, grp_info$cell_type), function(g) rowSums(mk_c[, g, drop = FALSE]))
-ct_n <- as.numeric(table(grp_info$cell_type)[colnames(ct_sum)])
-prof_cor <- t(sapply(seq_len(nrow(grp_info)), function(i) {
-  x <- mk_c[, i]
-  prof <- sweep(ct_sum, 2, ct_n, "/")
-  own <- match(grp_info$cell_type[i], colnames(ct_sum))
-  prof[, own] <- (ct_sum[, own] - x) / (ct_n[own] - 1)  # sample left out of its own cell type profile
-  cor(x, prof)
-}))
-colnames(prof_cor) <- colnames(ct_sum)
-grp_info$cor_own_type <- prof_cor[cbind(seq_len(nrow(grp_info)), match(grp_info$cell_type, colnames(prof_cor)))]
-grp_info$best_match <- colnames(prof_cor)[max.col(replace(prof_cor, is.na(prof_cor), -Inf), ties.method = "first")]
-grp_info$matches_own_type <- grp_info$best_match == grp_info$cell_type
-write.csv(cbind(grp_info[, -1], t(mk_log)), file.path(repo_dir, "figures/marker_activity_per_sample.csv"), row.names = FALSE)
-
-mk_summary <- grp_info %>%
-  dplyr::group_by(cell_type, cohort, exposure_group) %>%
-  dplyr::summarise(n_samples = dplyr::n(), median_cor_own_type = median(cor_own_type, na.rm = TRUE),
-                   frac_matches_own_type = mean(matches_own_type), .groups = "drop")
-write.csv(mk_summary, file.path(repo_dir, "figures/marker_activity_exposure_summary.csv"), row.names = FALSE)
-
-pMA <- ggplot(grp_info, aes(x = factor(cell_type, levels = ct_levels), y = cor_own_type)) +
-  geom_boxplot(outlier.shape = NA, fill = "grey95") +
-  geom_jitter(aes(colour = cohort), width = 0.2, height = 0, size = 1.2, alpha = 0.8) +
-  scale_colour_manual(values = cohort_cols, name = NULL) +
-  labs(title = "A", x = NULL, y = "Marker profile correlation\nwith own cell type (per sample)") +
-  theme_resp +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "bottom")
-pMB <- ggplot(mk_summary, aes(x = factor(cell_type, levels = ct_levels), y = exposure_group, fill = median_cor_own_type)) +
-  geom_tile(colour = "white") +
-  geom_text(aes(label = n_samples), size = 2.5) +
-  scale_fill_gradient2(low = "#b2182b", mid = "white", high = "#2166ac", midpoint = 0, limits = c(-1, 1),
-                       name = "Median\ncorrelation") +
-  facet_grid(cohort ~ ., scales = "free_y", space = "free_y") +
-  labs(title = "B", x = NULL, y = NULL) +
-  theme_resp +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))
-fig_mk <- patchwork::wrap_plots(pMA, pMB, ncol = 1, heights = c(1, 1.6))
-ggsave(file.path(repo_dir, "figures/response_figure_7_marker_exposure.pdf"), fig_mk, width = 10, height = 12, useDingbats = FALSE)
-ggsave(file.path(repo_dir, "figures/response_figure_7_marker_exposure.png"), fig_mk, width = 10, height = 12, dpi = 300, bg = "white")
-
 #####################################################################
 # CONSOLE SUMMARY
 #####################################################################
