@@ -79,40 +79,62 @@ mk_summary <- grp_info %>%
                    .groups = "drop")
 write.csv(mk_summary, file.path(repo_dir, "figures/marker_activity_exposure_summary.csv"), row.names = FALSE)
 
-# ---- response figure ----
-theme_resp <- theme_classic(base_size = 11) +
-  theme(panel.grid.major = element_line(colour = "grey85", linewidth = 0.3),
-        plot.title = element_text(face = "bold", hjust = 0, size = 13),
-        strip.background = element_blank(), strip.text = element_text(face = "bold"),
-        strip.text.y = element_text(angle = 0))
-cohort_cols <- c("COVID-19" = "#3b6ea5", "HIV" = "#c1741f", "Influenza" = "#4f8a5b", "OP" = "#7a5c9e")
+# ---- response figure (paper style: Figure 1 and Supplementary Figure 1H colours) ----
+suppressPackageStartupMessages({
+  library(ComplexHeatmap)
+  library(circlize)
+})
+cell_type_colors <- c("B_mem" = "#AE017E", "B_naive" = "#F768A1", "DC" = "#67000D", "Mono_CD14" = "#FE9929",
+                      "Mono_CD16" = "#CC4C02", "NK_CD16" = "#A65628", "Plasma" = "#A106BD", "T_mait" = "#41B6C4",
+                      "T_mem_CD4" = "#4292c6", "T_mem_CD8" = "#0074cc", "T_mix" = "#888FB5", "T_naive" = "#C7E9B4")
+exposure_colors <- c("C19_ctrl" = "grey50", "C19_mild" = "#8FBC8F", "C19_mod" = "#2C948F", "C19_sev" = "#006400",
+                     "HIV_ctrl" = "#4F619D", "HIV_acu" = "#893368", "HIV_chr" = "#825CA3",
+                     "Influenza_ctrl" = "#4F619D", "Influenza_d3" = "#FFD34E", "Influenza_d6" = "#EBB332",
+                     "Influenza_d30" = "#E1861A", "OP_low" = "#BADBF4", "OP_med" = "#94A9D3", "OP_high" = "#16528A")
 ct_levels <- sort(unique(grp_info$cell_type))
+grp_levels <- union(names(exposure_colors), unique(grp_info$exposure_group))
+theme_paper <- theme_classic() +
+  theme(strip.background = element_blank(), strip.text = element_text(face = "bold"),
+        axis.text = element_text(colour = "black"), axis.ticks.x = element_blank(),
+        axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5),
+        panel.border = element_rect(colour = "black", fill = NA), text = element_text(size = 12))
 
-pMA <- ggplot(grp_info, aes(x = factor(cell_type, levels = ct_levels), y = cor_own_type)) +
-  geom_boxplot(outlier.shape = NA, fill = "grey95") +
-  geom_jitter(aes(colour = cohort), width = 0.2, height = 0, size = 1.2, alpha = 0.8) +
-  scale_colour_manual(values = cohort_cols, name = NULL) +
-  labs(title = "A", x = NULL, y = "Marker profile correlation\nwith own cell type (per sample)") +
-  theme_resp +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "bottom")
-pMB <- ggplot(mk_summary, aes(x = factor(cell_type, levels = ct_levels), y = exposure_group, fill = median_cor_own_type)) +
-  geom_tile(colour = "white") +
-  geom_text(aes(label = n_samples), size = 2.5) +
-  scale_fill_gradient2(low = "#b2182b", mid = "white", high = "#2166ac", midpoint = 0, limits = c(-1, 1),
-                       name = "Median\ncorrelation") +
-  facet_grid(batch ~ ., scales = "free_y", space = "free_y") +
-  labs(title = "B", x = NULL, y = NULL) +
-  theme_resp +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))
-pMC <- ggplot(mk_summary, aes(x = factor(cell_type, levels = ct_levels), y = exposure_group,
-                              fill = factor(shared_with_overall_top3, levels = 0:3))) +
-  geom_tile(colour = "white") +
-  scale_fill_manual(values = c("0" = "#f4a582", "1" = "#fddbc7", "2" = "#92c5de", "3" = "#2166ac"), drop = FALSE,
-                    name = "Top-3 markers\nshared with\nall samples") +
-  facet_grid(batch ~ ., scales = "free_y", space = "free_y") +
-  labs(title = "C", x = NULL, y = NULL) +
-  theme_resp +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))
-fig_mk <- patchwork::wrap_plots(pMA, patchwork::wrap_plots(pMB, pMC, ncol = 2), ncol = 1, heights = c(1, 2))
-ggsave(file.path(repo_dir, "figures/response_figure_7_marker_exposure.pdf"), fig_mk, width = 16, height = 16, useDingbats = FALSE)
-ggsave(file.path(repo_dir, "figures/response_figure_7_marker_exposure.png"), fig_mk, width = 16, height = 16, dpi = 300, bg = "white")
+# A: mean marker activity per cell type and exposure group, z-scored per gene
+mk_lineage <- c(CD3D = "T", CD4 = "T", CD8A = "T", CD8B = "T", CCR7 = "T", SELL = "T", IL7R = "T", FOXP3 = "T",
+                IL2RA = "T", ZBTB16 = "T", SLC4A10 = "T", TRDC = "T", GZMB = "NK", NKG7 = "NK", KLRD1 = "NK",
+                NCAM1 = "NK", FCGR3A = "NK", MS4A1 = "B", CD79A = "B", TCL1A = "B", IGHD = "B", CD27 = "B",
+                JCHAIN = "Plasma", MZB1 = "Plasma", CD14 = "Mono", LYZ = "Mono", CSF1R = "Mono", FCER1A = "DC", CD1C = "DC")
+mk_lineage <- mk_lineage[names(mk_lineage) %in% rownames(mk_log)]
+col_info <- grp_info %>%
+  dplyr::distinct(cell_type, exposure_group, batch) %>%
+  dplyr::arrange(factor(cell_type, levels = ct_levels), factor(exposure_group, levels = grp_levels), batch)
+col_key <- paste(col_info$cell_type, col_info$exposure_group, col_info$batch, sep = "__")
+grp_key <- paste(grp_info$cell_type, grp_info$exposure_group, grp_info$batch, sep = "__")
+batch_colors <- setNames(c("grey20", "grey50", "grey75", "grey90")[seq_along(unique(grp_info$batch))], sort(unique(grp_info$batch)))
+mk_mat <- sapply(col_key, function(k) rowMeans(mk_log[names(mk_lineage), grp_info$ct_sample[grp_key == k], drop = FALSE]))
+mk_z <- t(scale(t(mk_mat)))
+ht <- Heatmap(mk_z, name = "z-score", col = colorRamp2(c(-2, 0, 2), c("#01665e", "#f5f5f5", "#8c510a")),
+              cluster_rows = FALSE, cluster_columns = FALSE, show_column_names = FALSE,
+              row_split = factor(mk_lineage, levels = unique(mk_lineage)), row_title_rot = 0,
+              row_names_side = "left", row_names_gp = gpar(fontsize = 8),
+              column_split = factor(col_info$cell_type, levels = ct_levels), column_title = NULL, column_gap = unit(1, "mm"),
+              top_annotation = HeatmapAnnotation(Cell_Type = col_info$cell_type, Condition = col_info$exposure_group,
+                                                 Batch = col_info$batch,
+                                                 col = list(Cell_Type = cell_type_colors, Condition = exposure_colors,
+                                                            Batch = batch_colors),
+                                                 annotation_name_side = "left"))
+pA <- patchwork::wrap_elements(full = grid::grid.grabExpr(draw(ht, merge_legend = TRUE)))
+
+# B: per sample, correlation of its marker profile with its own cell type
+pB <- ggplot(grp_info, aes(x = factor(exposure_group, levels = grp_levels), y = cor_own_type, fill = exposure_group)) +
+  geom_boxplot(outlier.shape = NA, colour = "black") +
+  geom_point(position = position_jitter(width = 0.18, height = 0, seed = 12), size = 0.9, alpha = 0.75,
+             colour = "black", show.legend = FALSE) +
+  facet_wrap(~ factor(cell_type, levels = ct_levels), ncol = 4) +
+  scale_fill_manual(values = exposure_colors, guide = "none") +
+  labs(x = "Exposure", y = "Correlation of the sample's marker profile\nwith its own cell type") +
+  theme_paper
+fig_mk <- patchwork::wrap_plots(pA, pB, ncol = 1, heights = c(1, 1.5)) +
+  patchwork::plot_annotation(tag_levels = "A") & theme(plot.tag = element_text(face = "bold", size = 16))
+ggsave(file.path(repo_dir, "figures/response_figure_7_marker_exposure.pdf"), fig_mk, width = 14, height = 18, useDingbats = FALSE)
+ggsave(file.path(repo_dir, "figures/response_figure_7_marker_exposure.png"), fig_mk, width = 14, height = 18, dpi = 300, bg = "white")

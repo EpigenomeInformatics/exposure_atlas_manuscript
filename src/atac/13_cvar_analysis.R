@@ -322,7 +322,7 @@ agree_stats <- function(x, y, what) {
 fam_sum <- rbind(agree_stats(fam_res$diff_Altius, fam_res$`diff_JASPAR 2020`, "exposure effects"),
                  agree_stats(ct_fam$Altius, ct_fam$`JASPAR 2020`, "cell-type signatures"),
                  data.frame(analysis = "exposure effects, padj < 0.05", n = sum(fam_res$sig_altius | fam_res$sig_jaspar),
-                            pearson_r = NA, sign_agreement = mean(fam_res$same_sign[fam_res$sig_altius | fam_res$sig_jaspar])))
+                            pearson_r = NA, sign_agreement = mean(fam_res$same_sign[fam_res$sig_altius | fam_res$sig_jaspar], na.rm = TRUE)))
 write.csv(fam_sum, file.path(fig_dir, "motif_collection_robustness_summary.csv"), row.names = FALSE)
 
 # agreement per archetype: cell-type signatures and exposure effects
@@ -339,10 +339,11 @@ arch_agree <- dplyr::full_join(
   dplyr::arrange(manuscript_family == "other", manuscript_family, -exposure_same_sign)
 write.csv(arch_agree, file.path(fig_dir, "motif_collection_archetype_agreement.csv"), row.names = FALSE)
 
-theme_resp <- theme_classic(base_size = 11) +
-  theme(panel.grid.major = element_line(colour = "grey85", linewidth = 0.3),
-        plot.title = element_text(face = "bold", hjust = 0, size = 13),
-        strip.background = element_blank(), strip.text = element_text(face = "bold"))
+# paper style (Supplementary Figure 1H): classic theme, black panel border, bold strips
+theme_resp <- theme_classic(base_size = 12) +
+  theme(plot.title = element_text(face = "bold", hjust = 0, size = 16),
+        strip.background = element_blank(), strip.text = element_text(face = "bold"),
+        axis.text = element_text(colour = "black"), panel.border = element_rect(colour = "black", fill = NA))
 pCA <- ggplot(ct_fam, aes(x = Altius, y = `JASPAR 2020`)) +
   geom_hline(yintercept = 0, linetype = "dashed") + geom_vline(xintercept = 0, linetype = "dashed") +
   geom_point(aes(colour = cell_type), size = 1.8, alpha = 0.8) +
@@ -351,7 +352,7 @@ pCA <- ggplot(ct_fam, aes(x = Altius, y = `JASPAR 2020`)) +
            label = sprintf("r = %.2f, same sign %.0f%%", fam_sum$pearson_r[2], 100 * fam_sum$sign_agreement[2])) +
   labs(title = "A", x = "Altius: cell type vs other (z)", y = "JASPAR 2020: cell type vs other (z)", colour = NULL) +
   theme_resp
-fam_cols <- c(setNames(RColorBrewer::brewer.pal(9, "Set1"), names(families)), other = "grey80")
+fam_cols <- c(setNames(sub("#FFFF33", "#B8860B", RColorBrewer::brewer.pal(9, "Set1")), names(families)), other = "grey80")
 pCB <- ggplot(dplyr::arrange(dplyr::mutate(fam_res, ms = ms_family(family)), ms != "other"),
               aes(x = diff_Altius, y = `diff_JASPAR 2020`)) +
   geom_hline(yintercept = 0, linetype = "dashed") + geom_vline(xintercept = 0, linetype = "dashed") +
@@ -378,7 +379,7 @@ pCC <- fam_res %>%
   ggplot(aes(x = comparison, y = family, fill = direction)) +
   geom_tile(colour = "white") +
   geom_text(aes(label = ifelse(sig_altius | sig_jaspar, "*", "")), size = 4) +
-  facet_grid(. ~ cell_type) +
+  facet_grid(. ~ cell_type, scales = "free_x", space = "free_x") +
   scale_fill_manual(values = c("Same direction" = "#4393c3", "Opposite direction" = "#f4a582"), name = NULL) +
   labs(title = "D", x = NULL, y = NULL) +
   theme_resp +

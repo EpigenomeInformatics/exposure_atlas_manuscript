@@ -37,6 +37,7 @@ suppressPackageStartupMessages({
   library(ArchR)
   library(chromVAR)
 })
+addArchRThreads(threads = 30)
 
 # Set the paths
 plot_dir <- "/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/figures/"
@@ -452,25 +453,45 @@ hc_summary <- hc_diffs %>%
                    sign_agreement = mean(sign(diff_all) == sign(diff_concordant), na.rm = TRUE), .groups = "drop")
 write.csv(hc_summary, file.path(plot_dir, "crossmodal_highconcordance_summary.csv"), row.names = FALSE)
 
-theme_resp <- theme_classic(base_size = 11) +
-  theme(panel.grid.major = element_line(colour = "grey85", linewidth = 0.3),
-        plot.title = element_text(face = "bold", hjust = 0, size = 13),
-        strip.background = element_blank(), strip.text = element_text(face = "bold"))
-pA_conc <- ggplot(dplyr::filter(conc, cohort != "All"), aes(x = population, y = frac_concordant, fill = cohort)) +
-  geom_col(position = position_dodge(width = 0.8), width = 0.75) +
-  facet_wrap(~direction, ncol = 1, scales = "free_x") +
-  scale_y_continuous(limits = c(0, 1)) +
-  labs(title = "A", x = NULL, y = "Fraction with matching T-cell label", fill = NULL) +
-  theme_resp
-pB_conc <- ggplot(hc_diffs, aes(x = diff_all, y = diff_concordant)) +
+# T-cell confusion matrices: label of each cell vs label of its nearest cell in the other modality
+conf_tab <- function(d, direction) {
+  as.data.frame(table(from = as.character(d$class), to = as.character(d$mapped_cell_class))) %>%
+    dplyr::group_by(from) %>%
+    dplyr::mutate(frac = Freq / sum(Freq)) %>%
+    dplyr::ungroup() %>%
+    dplyr::mutate(direction = direction)
+}
+conf <- dplyr::bind_rows(conf_tab(acc_t, "accessibility cell -> nearest methylation cell"),
+                         conf_tab(meth_t, "methylation cell -> nearest accessibility cell"))
+write.csv(dplyr::rename(conf, n_cells = Freq), file.path(plot_dir, "crossmodal_tcell_confusion.csv"), row.names = FALSE)
+
+# paper style (Supplementary Figure 1H): classic theme, black panel border, bold strips
+theme_resp <- theme_classic(base_size = 12) +
+  theme(plot.title = element_text(face = "bold", hjust = 0, size = 16),
+        strip.background = element_blank(), strip.text = element_text(face = "bold"),
+        axis.text = element_text(colour = "black"), panel.border = element_rect(colour = "black", fill = NA))
+conf_plot <- function(d, ttl, xl, yl) {
+  ggplot(d, aes(x = to, y = from, fill = frac)) +
+    geom_tile(colour = "white") +
+    geom_text(aes(label = ifelse(frac >= 0.01, paste0(round(100 * frac), "%"), "")), size = 3.5) +
+    scale_fill_gradient(low = "white", high = "#08519c", limits = c(0, 1), labels = scales::percent, name = "Cells") +
+    labs(title = ttl, x = xl, y = yl) +
+    theme_resp +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1))
+}
+pA_conc <- conf_plot(dplyr::filter(conf, grepl("^accessibility", direction)), "A",
+                     "Label of nearest methylation cell (FACS-sorted)", "Accessibility cell type")
+pB_conc <- conf_plot(dplyr::filter(conf, grepl("^methylation", direction)), "B",
+                     "Label of nearest accessibility cell", "Methylation cell type (FACS-sorted)")
+pC_conc <- ggplot(hc_diffs, aes(x = diff_all, y = diff_concordant)) +
   geom_abline(slope = 1, intercept = 0, linetype = "dashed", colour = "grey50") +
   geom_point(size = 0.8, alpha = 0.6) +
   facet_wrap(~lineage) +
-  labs(title = "B", x = "chromVAR z difference, naive - memory (all cells)",
-       y = "chromVAR z difference (concordant cells only)") +
+  labs(title = "C", x = "chromVAR z difference, naive - memory (all cells)",
+       y = "chromVAR z difference\n(concordant cells only)") +
   theme_resp
-fig_conc <- patchwork::wrap_plots(pA_conc, pB_conc, ncol = 2, widths = c(1, 1.3))
-ggsave(file.path(plot_dir, "response_figure_6_crossmodal.pdf"), fig_conc, width = 12, height = 6, useDingbats = FALSE)
-ggsave(file.path(plot_dir, "response_figure_6_crossmodal.png"), fig_conc, width = 12, height = 6, dpi = 300, bg = "white")
+fig_conc <- patchwork::wrap_plots(patchwork::wrap_plots(pA_conc, pB_conc, ncol = 2), pC_conc, ncol = 1, heights = c(1, 0.9))
+ggsave(file.path(plot_dir, "response_figure_6_crossmodal.pdf"), fig_conc, width = 13, height = 11, useDingbats = FALSE)
+ggsave(file.path(plot_dir, "response_figure_6_crossmodal.png"), fig_conc, width = 13, height = 11, dpi = 300, bg = "white")
 #####################################################################
 
