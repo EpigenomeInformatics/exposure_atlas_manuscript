@@ -1,0 +1,4 @@
+"analysis","n","pearson_r","sign_agreement"
+"exposure effects",1170,0.754157807250848,0.68034188034188
+"cell-type signatures",108,0.962163904593112,0.87962962962963
+"exposure effects, padj < 0.05",3,NA,1

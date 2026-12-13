@@ -19,6 +19,7 @@ suppressPackageStartupMessages({
   library(RColorBrewer)
 })
 set.seed(12)
+addArchRThreads(threads = 30)
 
 # -------------------------------------------------------------------
 # 1. Setup and Load Project
@@ -207,11 +208,22 @@ if(length(results_list) > 0) {
 # 4b. Motif collection robustness: Altius vs JASPAR 2020 (R2)
 # -------------------------------------------------------------------
 fig_dir <- "/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/figures"
-# JASPAR 2020 chromVAR matrix used in the integration (Figures 4, 5), same cells and labels as above
-project_j <- loadArchRProjectForce("/icbb/projects/igunduz/archr_300824/icbb/projects/igunduz/archr_project_011023")
-project_j <- project_j[intersect(project_j$cellNames, project$cellNames), ]
-project_j <- addCellColData(project_j, data = setNames(exposure_cell, project$cellNames)[project_j$cellNames],
-                            name = "exposure_cell", cells = project_j$cellNames, force = TRUE)
+Sys.setenv(HDF5_USE_FILE_LOCKING = "FALSE")
+# JASPAR 2020 chromVAR matrix: this project if it has one, else the integration project (Figures 4, 5)
+if ("jaspar2020Matrix" %in% getAvailableMatrices(project)) {
+  project_j <- project
+} else {
+  project_j <- loadArchRProjectForce("/icbb/projects/igunduz/archr_300824/icbb/projects/igunduz/archr_project_011023")
+  project_j <- project_j[intersect(project_j$cellNames, project$cellNames), ]
+  project_j <- addCellColData(project_j, data = setNames(exposure_cell, project$cellNames)[project_j$cellNames],
+                              name = "exposure_cell", cells = project_j$cellNames, force = TRUE)
+}
+# only samples whose arrow file can be opened
+arrows_j <- getArrowFiles(project_j)
+arrow_ok <- sapply(arrows_j, function(a) file.exists(a) && !inherits(try(rhdf5::h5ls(a, recursive = FALSE), silent = TRUE), "try-error"))
+write.csv(data.frame(sample = names(arrows_j), arrow = arrows_j, readable = arrow_ok),
+          file.path(fig_dir, "motif_collection_arrows_used.csv"), row.names = FALSE)
+project_j <- project_j[project_j$cellNames[project_j$Sample %in% names(arrows_j)[arrow_ok]], ]
 pseudo_j <- ArchR::getGroupSE(project_j, "jaspar2020Matrix", groupBy = "exposure_cell", divideN = TRUE)
 seZj <- pseudo_j[rowData(pseudo_j)$seqnames == "z", ]
 common_pb <- intersect(colnames(dev), colnames(seZj))
@@ -252,57 +264,79 @@ res_coll$family <- fam_of(res_coll$motif)
 write.csv(unique(res_coll[!is.na(res_coll$family), c("collection", "family", "motif")]),
           file.path(fig_dir, "motif_collection_family_members.csv"), row.names = FALSE)
 
-# per family: the most significant member in each collection
+# per family: mean z-score difference over its members, smallest padj among them
 fam_res <- res_coll %>%
   dplyr::filter(!is.na(family)) %>%
   dplyr::group_by(collection, comparison, cell_type, family) %>%
-  dplyr::slice_min(padj, n = 1, with_ties = FALSE) %>%
-  dplyr::ungroup() %>%
-  dplyr::select(collection, comparison, cell_type, family, motif, diff, padj) %>%
-  tidyr::pivot_wider(names_from = collection, values_from = c(motif, diff, padj)) %>%
-  dplyr::mutate(sig_altius = !is.na(padj_Altius) & padj_Altius < 0.05,
-                sig_jaspar = !is.na(`padj_JASPAR 2020`) & `padj_JASPAR 2020` < 0.05,
-                same_sign = sign(diff_Altius) == sign(`diff_JASPAR 2020`),
-                agreement = dplyr::case_when(
-                  sig_altius & sig_jaspar & same_sign ~ "Significant in both, same direction",
-                  sig_altius & sig_jaspar ~ "Significant in both, opposite direction",
-                  sig_altius ~ "Altius only",
-                  sig_jaspar ~ "JASPAR 2020 only",
-                  TRUE ~ "Neither"))
+  dplyr::summarise(diff = mean(diff, na.rm = TRUE), padj = suppressWarnings(min(padj, na.rm = TRUE)),
+                   n_motifs = dplyr::n(), .groups = "drop") %>%
+  tidyr::pivot_wider(names_from = collection, values_from = c(diff, padj, n_motifs)) %>%
+  dplyr::mutate(same_sign = sign(diff_Altius) == sign(`diff_JASPAR 2020`),
+                sig_altius = is.finite(padj_Altius) & padj_Altius < 0.05,
+                sig_jaspar = is.finite(`padj_JASPAR 2020`) & `padj_JASPAR 2020` < 0.05,
+                direction = ifelse(same_sign, "Same direction", "Opposite direction"))
 write.csv(fam_res, file.path(fig_dir, "motif_collection_robustness.csv"), row.names = FALSE)
 
-fam_sum <- fam_res %>%
-  dplyr::filter(!is.na(diff_Altius), !is.na(`diff_JASPAR 2020`)) %>%
-  dplyr::summarise(n = dplyr::n(), pearson_r = cor(diff_Altius, `diff_JASPAR 2020`),
-                   sign_agreement = mean(same_sign),
-                   sig_in_altius = sum(sig_altius), sig_in_both_same_direction = sum(sig_altius & sig_jaspar & same_sign))
+# cell-type signatures (Figure 1): each cell type vs all other pseudobulks
+ct_sig <- function(d, coll) {
+  z <- deviationScores(d)
+  do.call(rbind, lapply(names(cell_type_colors), function(ct) {
+    own <- d$Cell_Type %in% ct
+    data.frame(motif = rownames(z), cell_type = ct, collection = coll,
+               diff = rowMeans(z[, own, drop = FALSE], na.rm = TRUE) - rowMeans(z[, !own, drop = FALSE], na.rm = TRUE))
+  }))
+}
+ct_res <- rbind(ct_sig(dev, "Altius"), ct_sig(dev_j, "JASPAR 2020"))
+ct_res$family <- fam_of(ct_res$motif)
+ct_fam <- ct_res %>%
+  dplyr::filter(!is.na(family)) %>%
+  dplyr::group_by(collection, cell_type, family) %>%
+  dplyr::summarise(diff = mean(diff, na.rm = TRUE), .groups = "drop") %>%
+  tidyr::pivot_wider(names_from = collection, values_from = diff)
+write.csv(ct_fam, file.path(fig_dir, "motif_collection_celltype_signatures.csv"), row.names = FALSE)
+
+agree_stats <- function(x, y, what) {
+  ok <- is.finite(x) & is.finite(y)
+  data.frame(analysis = what, n = sum(ok), pearson_r = cor(x[ok], y[ok]), sign_agreement = mean(sign(x[ok]) == sign(y[ok])))
+}
+fam_sum <- rbind(agree_stats(fam_res$diff_Altius, fam_res$`diff_JASPAR 2020`, "exposure effects"),
+                 agree_stats(ct_fam$Altius, ct_fam$`JASPAR 2020`, "cell-type signatures"),
+                 data.frame(analysis = "exposure effects, padj < 0.05", n = sum(fam_res$sig_altius | fam_res$sig_jaspar),
+                            pearson_r = NA, sign_agreement = mean(fam_res$same_sign[fam_res$sig_altius | fam_res$sig_jaspar])))
 write.csv(fam_sum, file.path(fig_dir, "motif_collection_robustness_summary.csv"), row.names = FALSE)
 
 theme_resp <- theme_classic(base_size = 11) +
   theme(panel.grid.major = element_line(colour = "grey85", linewidth = 0.3),
         plot.title = element_text(face = "bold", hjust = 0, size = 13),
         strip.background = element_blank(), strip.text = element_text(face = "bold"))
-agree_cols <- c("Significant in both, same direction" = "#2166ac", "Significant in both, opposite direction" = "#b2182b",
-                "Altius only" = "#92c5de", "JASPAR 2020 only" = "#f4a582", "Neither" = "grey90")
-pCA <- ggplot(fam_res, aes(x = diff_Altius, y = `diff_JASPAR 2020`)) +
+pCA <- ggplot(ct_fam, aes(x = Altius, y = `JASPAR 2020`)) +
+  geom_hline(yintercept = 0, linetype = "dashed") + geom_vline(xintercept = 0, linetype = "dashed") +
+  geom_point(aes(colour = cell_type), size = 1.8, alpha = 0.8) +
+  scale_colour_manual(values = cell_type_colors) +
+  annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5,
+           label = sprintf("r = %.2f, same sign %.0f%%", fam_sum$pearson_r[2], 100 * fam_sum$sign_agreement[2])) +
+  labs(title = "A", x = "Altius: cell type vs other (z)", y = "JASPAR 2020: cell type vs other (z)", colour = NULL) +
+  theme_resp
+pCB <- ggplot(fam_res, aes(x = diff_Altius, y = `diff_JASPAR 2020`)) +
   geom_hline(yintercept = 0, linetype = "dashed") + geom_vline(xintercept = 0, linetype = "dashed") +
   geom_point(aes(colour = family), size = 1.5, alpha = 0.8) +
   annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5,
-           label = sprintf("r = %.2f, same sign %.0f%%", fam_sum$pearson_r, 100 * fam_sum$sign_agreement)) +
-  labs(title = "A", x = "Altius: z-score difference", y = "JASPAR 2020: z-score difference", colour = NULL) +
+           label = sprintf("r = %.2f, same sign %.0f%%", fam_sum$pearson_r[1], 100 * fam_sum$sign_agreement[1])) +
+  labs(title = "B", x = "Altius: exposure effect (z)", y = "JASPAR 2020: exposure effect (z)", colour = NULL) +
   theme_resp
-pCB <- fam_res %>%
-  dplyr::filter(cell_type %in% c("Mono_CD14", "T_mem_CD8", "T_mem_CD4")) %>%
-  ggplot(aes(x = comparison, y = family, fill = agreement)) +
+pCC <- fam_res %>%
+  dplyr::filter(cell_type %in% c("Mono_CD14", "T_mem_CD8")) %>%
+  ggplot(aes(x = comparison, y = family, fill = direction)) +
   geom_tile(colour = "white") +
+  geom_text(aes(label = ifelse(sig_altius | sig_jaspar, "*", "")), size = 4) +
   facet_grid(. ~ cell_type) +
-  scale_fill_manual(values = agree_cols, name = NULL) +
-  labs(title = "B", x = NULL, y = NULL) +
+  scale_fill_manual(values = c("Same direction" = "#4393c3", "Opposite direction" = "#f4a582"), name = NULL) +
+  labs(title = "C", x = NULL, y = NULL) +
   theme_resp +
   theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "bottom")
-fig_coll <- patchwork::wrap_plots(pCA, pCB, ncol = 1, heights = c(1, 1.2))
-ggsave(file.path(fig_dir, "response_figure_8_motif_collections.pdf"), fig_coll, width = 12, height = 11, useDingbats = FALSE)
-ggsave(file.path(fig_dir, "response_figure_8_motif_collections.png"), fig_coll, width = 12, height = 11, dpi = 300, bg = "white")
+fig_coll <- patchwork::wrap_plots(patchwork::wrap_plots(pCA, pCB, ncol = 2), pCC, ncol = 1, heights = c(1, 1.1))
+ggsave(file.path(fig_dir, "response_figure_8_motif_collections.pdf"), fig_coll, width = 14, height = 12, useDingbats = FALSE)
+ggsave(file.path(fig_dir, "response_figure_8_motif_collections.png"), fig_coll, width = 14, height = 12, dpi = 300, bg = "white")
 
 # -------------------------------------------------------------------
 # 5. Global PCA Plot
