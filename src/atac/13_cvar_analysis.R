@@ -207,11 +207,22 @@ if(length(results_list) > 0) {
 # 4b. Motif collection robustness: Altius vs JASPAR 2020 (R2)
 # -------------------------------------------------------------------
 fig_dir <- "/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/figures"
-# JASPAR 2020 chromVAR matrix used in the integration (Figures 4, 5), same cells and labels as above
-project_j <- loadArchRProjectForce("/icbb/projects/igunduz/archr_300824/icbb/projects/igunduz/archr_project_011023")
-project_j <- project_j[intersect(project_j$cellNames, project$cellNames), ]
-project_j <- addCellColData(project_j, data = setNames(exposure_cell, project$cellNames)[project_j$cellNames],
-                            name = "exposure_cell", cells = project_j$cellNames, force = TRUE)
+Sys.setenv(HDF5_USE_FILE_LOCKING = "FALSE")
+# JASPAR 2020 chromVAR matrix: this project if it has one, else the integration project (Figures 4, 5)
+if ("jaspar2020Matrix" %in% getAvailableMatrices(project)) {
+  project_j <- project
+} else {
+  project_j <- loadArchRProjectForce("/icbb/projects/igunduz/archr_300824/icbb/projects/igunduz/archr_project_011023")
+  project_j <- project_j[intersect(project_j$cellNames, project$cellNames), ]
+  project_j <- addCellColData(project_j, data = setNames(exposure_cell, project$cellNames)[project_j$cellNames],
+                              name = "exposure_cell", cells = project_j$cellNames, force = TRUE)
+}
+# only samples whose arrow file can be opened
+arrows_j <- getArrowFiles(project_j)
+arrow_ok <- sapply(arrows_j, function(a) file.exists(a) && !inherits(try(rhdf5::h5ls(a, recursive = FALSE), silent = TRUE), "try-error"))
+write.csv(data.frame(sample = names(arrows_j), arrow = arrows_j, readable = arrow_ok),
+          file.path(fig_dir, "motif_collection_arrows_used.csv"), row.names = FALSE)
+project_j <- project_j[project_j$cellNames[project_j$Sample %in% names(arrows_j)[arrow_ok]], ]
 pseudo_j <- ArchR::getGroupSE(project_j, "jaspar2020Matrix", groupBy = "exposure_cell", divideN = TRUE)
 seZj <- pseudo_j[rowData(pseudo_j)$seqnames == "z", ]
 common_pb <- intersect(colnames(dev), colnames(seZj))
