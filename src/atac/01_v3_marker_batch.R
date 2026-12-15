@@ -32,7 +32,8 @@ s1$batch <- ifelse(is.na(s1$processing_date), s1$supplier, paste(s1$supplier, s1
 canon_genes <- c("CD3D", "CD4", "CD8A", "CD8B", "CCR7", "SELL", "IL7R", "GZMB", "NKG7", "KLRD1", "NCAM1",
                  "FCGR3A", "CD14", "LYZ", "CSF1R", "MS4A1", "CD79A", "TCL1A", "IGHD", "CD27", "JCHAIN",
                  "MZB1", "FCER1A", "CD1C", "ZBTB16", "SLC4A10", "TRDC", "FOXP3", "IL2RA",
-                 "LEF1", "TCF7", "GZMK", "CCL5", "PRDM1", "FCER2", "IL4R", "AIM2", "TNFRSF13B", "SSPN")
+                 "LEF1", "TCF7", "GZMK", "CCL5", "PRDM1", "FCER2", "IL4R", "AIM2", "TNFRSF13B", "SSPN",
+                 "VCAN", "S100A8", "FCN1", "CCR2", "MS4A7", "CDKN1C", "CX3CR1")
 
 # COVID-19 arrows hold gene scores for CD8+ memory T cells only: recompute them for all cells
 covid_arrows <- getArrowFiles(project)[names(getArrowFiles(project)) %in% unique(cc$Sample[cc$cohort == "COVID-19"])]
@@ -104,7 +105,7 @@ exposure_colors <- c("C19_ctrl" = "grey50", "C19_mild" = "#8FBC8F", "C19_mod" = 
                      "Influenza_d30" = "#E1861A", "OP_low" = "#BADBF4", "OP_med" = "#94A9D3", "OP_high" = "#16528A")
 ct_levels <- sort(unique(grp_info$cell_type))
 grp_levels <- union(names(exposure_colors), unique(grp_info$exposure_group))
-colors.cv <- ChrAccR::getConfigElement("colorSchemesCont")[[".default.div"]]
+gs_pal <- ArchR::paletteContinuous(set = "solarExtra")
 
 # A: mean marker activity per cell type and exposure group, z-scored per gene
 mk_lineage <- c(CD3D = "T", CD4 = "T", CD8A = "T", CD8B = "T", IL7R = "T", FOXP3 = "T", IL2RA = "T",
@@ -115,7 +116,9 @@ mk_lineage <- c(CD3D = "T", CD4 = "T", CD8A = "T", CD8B = "T", IL7R = "T", FOXP3
                 MS4A1 = "B", CD79A = "B",
                 TCL1A = "B naive", IGHD = "B naive", FCER2 = "B naive", IL4R = "B naive",
                 CD27 = "B memory", AIM2 = "B memory", TNFRSF13B = "B memory", SSPN = "B memory",
-                JCHAIN = "Plasma", MZB1 = "Plasma", CD14 = "Mono", LYZ = "Mono", CSF1R = "Mono", FCER1A = "DC", CD1C = "DC")
+                JCHAIN = "Plasma", MZB1 = "Plasma", CSF1R = "Mono",
+                CD14 = "Mono CD14", LYZ = "Mono CD14", VCAN = "Mono CD14", S100A8 = "Mono CD14", FCN1 = "Mono CD14", CCR2 = "Mono CD14",
+                MS4A7 = "Mono CD16", CDKN1C = "Mono CD16", CX3CR1 = "Mono CD16", FCER1A = "DC", CD1C = "DC")
 mk_lineage <- mk_lineage[names(mk_lineage) %in% rownames(mk_log)]
 col_info <- grp_info %>%
   dplyr::distinct(cell_type, exposure_group, batch) %>%
@@ -125,7 +128,7 @@ grp_key <- paste(grp_info$cell_type, grp_info$exposure_group, grp_info$batch, se
 batch_colors <- setNames(c("grey20", "grey50", "grey75", "grey90")[seq_along(unique(grp_info$batch))], sort(unique(grp_info$batch)))
 mk_mat <- sapply(col_key, function(k) rowMeans(mk_log[names(mk_lineage), grp_info$ct_sample[grp_key == k], drop = FALSE]))
 mk_z <- t(scale(t(mk_mat)))
-ht <- Heatmap(mk_z, name = "z-score", col = colorRamp2(seq(-2, 2, length.out = length(colors.cv)), colors.cv),
+ht <- Heatmap(mk_z, name = "z-score", col = colorRamp2(seq(-2, 2, length.out = length(gs_pal)), gs_pal),
               cluster_rows = FALSE, cluster_columns = FALSE, show_column_names = FALSE,
               row_split = factor(mk_lineage, levels = unique(mk_lineage)), row_title_rot = 0,
               row_names_side = "left", row_names_gp = gpar(fontsize = 8),
@@ -137,23 +140,34 @@ ht <- Heatmap(mk_z, name = "z-score", col = colorRamp2(seq(-2, 2, length.out = l
                                                  annotation_name_side = "left"))
 pA <- patchwork::wrap_elements(full = grid::grid.grabExpr(draw(ht, merge_legend = TRUE)))
 
-# B: correlogram of the sample marker profiles, blocks by cell type
-smp_ord <- order(factor(grp_info$cell_type, levels = ct_levels), factor(grp_info$exposure_group, levels = grp_levels), grp_info$batch)
-smp_info <- grp_info[smp_ord, ]
-smp_cor <- cor(mk_c[names(mk_lineage), smp_ord])
-smp_split <- factor(smp_info$cell_type, levels = ct_levels)
-smp_anno <- function(which) HeatmapAnnotation(Cell_Type = smp_info$cell_type, Condition = smp_info$exposure_group,
-                                              Batch = smp_info$batch, which = which, show_legend = FALSE,
-                                              show_annotation_name = which == "column", annotation_name_side = ifelse(which == "column", "left", "bottom"),
-                                              col = list(Cell_Type = cell_type_colors, Condition = exposure_colors,
-                                                         Batch = batch_colors))
-ht_cor <- Heatmap(smp_cor, name = "Pearson r", col = colorRamp2(seq(-1, 1, length.out = length(colors.cv)), colors.cv),
-                  cluster_rows = FALSE, cluster_columns = FALSE, show_row_names = FALSE, show_column_names = FALSE,
-                  row_split = smp_split, column_split = smp_split, row_title_rot = 0, column_title_rot = 90,
-                  row_gap = unit(0.5, "mm"), column_gap = unit(0.5, "mm"),
-                  top_annotation = smp_anno("column"), left_annotation = smp_anno("row"), use_raster = TRUE)
-pB <- patchwork::wrap_elements(full = grid::grid.grabExpr(draw(ht_cor)))
-fig_mk <- patchwork::wrap_plots(pA, pB, ncol = 1, heights = c(1, 1.1)) +
+# B: correlograms within each compartment, on its subset markers only (centred within the compartment)
+compartments <- list(B = list(types = c("B_naive", "B_mem"), genes = c("B naive", "B memory")),
+                     Mono = list(types = c("Mono_CD14", "Mono_CD16"), genes = c("Mono CD14", "Mono CD16")),
+                     T = list(types = c("T_naive", "T_mix", "T_mem_CD4", "T_mem_CD8"), genes = c("T naive", "T memory")))
+comp_cor <- function(cp, legend) {
+  idx <- which(grp_info$cell_type %in% cp$types)
+  idx <- idx[order(factor(grp_info$cell_type[idx], levels = cp$types),
+                   factor(grp_info$exposure_group[idx], levels = grp_levels), grp_info$batch[idx])]
+  info <- grp_info[idx, ]
+  x <- mk_log[names(mk_lineage)[mk_lineage %in% cp$genes], idx, drop = FALSE]
+  anno <- function(which) HeatmapAnnotation(Cell_Type = info$cell_type, Condition = info$exposure_group,
+                                            Batch = info$batch, which = which, show_legend = FALSE,
+                                            show_annotation_name = which == "column",
+                                            annotation_name_side = ifelse(which == "column", "left", "bottom"),
+                                            col = list(Cell_Type = cell_type_colors, Condition = exposure_colors,
+                                                       Batch = batch_colors))
+  split <- factor(info$cell_type, levels = cp$types)
+  ht <- Heatmap(cor(x - rowMeans(x)), name = "Pearson r", col = colorRamp2(c(-1, 0, 1), c("#2166AC", "white", "#B2182B")),
+                cluster_rows = FALSE, cluster_columns = FALSE, show_row_names = FALSE, show_column_names = FALSE,
+                row_split = split, column_split = split, row_title_rot = 0,
+                row_gap = unit(0.5, "mm"), column_gap = unit(0.5, "mm"), show_heatmap_legend = legend,
+                top_annotation = anno("column"), left_annotation = anno("row"), use_raster = TRUE)
+  patchwork::wrap_elements(full = grid::grid.grabExpr(draw(ht)))
+}
+pB_all <- patchwork::wrap_plots(patchwork::wrap_plots(comp_cor(compartments$B, FALSE), comp_cor(compartments$Mono, FALSE), ncol = 2),
+                                comp_cor(compartments$T, TRUE), ncol = 1, heights = c(1, 1.6))
+pB <- patchwork::wrap_elements(full = patchwork::patchworkGrob(pB_all))
+fig_mk <- patchwork::wrap_plots(pA, pB, ncol = 1, heights = c(1, 1.4)) +
   patchwork::plot_annotation(tag_levels = "A") & theme(plot.tag = element_text(face = "bold", size = 16))
-ggsave(file.path(repo_dir, "figures/response_figure_7_marker_exposure.pdf"), fig_mk, width = 14, height = 26, useDingbats = FALSE)
-ggsave(file.path(repo_dir, "figures/response_figure_7_marker_exposure.png"), fig_mk, width = 14, height = 26, dpi = 300, bg = "white")
+ggsave(file.path(repo_dir, "figures/response_figure_7_marker_exposure.pdf"), fig_mk, width = 14, height = 30, useDingbats = FALSE)
+ggsave(file.path(repo_dir, "figures/response_figure_7_marker_exposure.png"), fig_mk, width = 14, height = 30, dpi = 300, bg = "white")

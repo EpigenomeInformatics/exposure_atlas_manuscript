@@ -64,7 +64,9 @@ mk_lineage <- c(CD3D = "T", CD4 = "T", CD8A = "T", CD8B = "T", IL7R = "T", FOXP3
                 MS4A1 = "B", CD79A = "B",
                 TCL1A = "B naive", IGHD = "B naive", FCER2 = "B naive", IL4R = "B naive",
                 CD27 = "B memory", AIM2 = "B memory", TNFRSF13B = "B memory", SSPN = "B memory",
-                JCHAIN = "Plasma", MZB1 = "Plasma", CD14 = "Mono", LYZ = "Mono", CSF1R = "Mono", FCER1A = "DC", CD1C = "DC")
+                JCHAIN = "Plasma", MZB1 = "Plasma", CSF1R = "Mono",
+                CD14 = "Mono CD14", LYZ = "Mono CD14", VCAN = "Mono CD14", S100A8 = "Mono CD14", FCN1 = "Mono CD14", CCR2 = "Mono CD14",
+                MS4A7 = "Mono CD16", CDKN1C = "Mono CD16", CX3CR1 = "Mono CD16", FCER1A = "DC", CD1C = "DC")
 mk_lineage <- mk_lineage[names(mk_lineage) %in% colnames(mk)]
 ct_levels  <- sort(unique(mk$cell_type))
 grp_levels <- union(names(exposure_colors), unique(mk$exposure_group))
@@ -78,9 +80,9 @@ mk_mat <- sapply(col_key, function(k) colMeans(mk[row_key == k, names(mk_lineage
 mk_z <- t(scale(t(mk_mat)))
 batches <- sort(unique(col_info$batch))
 batch_colors <- setNames(grey.colors(length(batches), start = 0.15, end = 0.9), batches)
-colors.cv <- ChrAccR::getConfigElement("colorSchemesCont")[[".default.div"]]
+gs_pal <- ArchR::paletteContinuous(set = "solarExtra")
 
-ht <- Heatmap(mk_z, name = "z-score", col = colorRamp2(seq(-2, 2, length.out = length(colors.cv)), colors.cv),
+ht <- Heatmap(mk_z, name = "z-score", col = colorRamp2(seq(-2, 2, length.out = length(gs_pal)), gs_pal),
               cluster_rows = FALSE, cluster_columns = FALSE, show_column_names = FALSE,
               row_split = factor(mk_lineage, levels = unique(mk_lineage)), row_title_rot = 0,
               row_title_gp = gpar(fontsize = 12), row_names_side = "left", row_names_gp = gpar(fontsize = 10),
@@ -98,28 +100,35 @@ ht <- Heatmap(mk_z, name = "z-score", col = colorRamp2(seq(-2, 2, length.out = l
                                                  annotation_name_gp = gpar(fontsize = 11)))
 pB <- patchwork::wrap_elements(full = grid::grid.grabExpr(draw(ht, merge_legend = TRUE)))
 
-# C: correlogram of the sample marker profiles (gene-centred, all markers), blocks by cell type
-mk_genes <- colnames(mk)[(which(colnames(mk) == "matches_own_type") + 1):ncol(mk)]
-smp_ord <- order(factor(mk$cell_type, levels = ct_levels), factor(mk$exposure_group, levels = grp_levels), mk$batch)
-smp_info <- mk[smp_ord, ]
-mk_c <- scale(as.matrix(mk[, mk_genes]), center = TRUE, scale = FALSE)
-smp_cor <- cor(t(mk_c[smp_ord, names(mk_lineage)]))
-smp_split <- factor(smp_info$cell_type, levels = ct_levels)
-smp_anno <- function(which) HeatmapAnnotation(`Cell type` = smp_info$cell_type, `Exposure group` = smp_info$exposure_group,
-                                              Batch = smp_info$batch, which = which, show_legend = FALSE,
-                                              show_annotation_name = which == "column", annotation_name_side = ifelse(which == "column", "left", "bottom"),
-                                              annotation_name_gp = gpar(fontsize = 11),
-                                              col = list(`Cell type` = cell_type_colors, `Exposure group` = exposure_colors,
-                                                         Batch = batch_colors))
-ht_cor <- Heatmap(smp_cor, name = "Pearson r", col = colorRamp2(seq(-1, 1, length.out = length(colors.cv)), colors.cv),
-                  cluster_rows = FALSE, cluster_columns = FALSE, show_row_names = FALSE, show_column_names = FALSE,
-                  row_split = smp_split, column_split = smp_split, row_title_rot = 0, column_title_rot = 90,
-                  row_title_gp = gpar(fontsize = 11), column_title_gp = gpar(fontsize = 11),
-                  row_gap = unit(0.5, "mm"), column_gap = unit(0.5, "mm"),
-                  top_annotation = smp_anno("column"), left_annotation = smp_anno("row"), use_raster = TRUE)
-pC <- patchwork::wrap_elements(full = grid::grid.grabExpr(draw(ht_cor)))
+# C: correlograms within each compartment, on its subset markers only (centred within the compartment)
+compartments <- list(B = list(types = c("B_naive", "B_mem"), genes = c("B naive", "B memory")),
+                     Mono = list(types = c("Mono_CD14", "Mono_CD16"), genes = c("Mono CD14", "Mono CD16")),
+                     T = list(types = c("T_naive", "T_mix", "T_mem_CD4", "T_mem_CD8"), genes = c("T naive", "T memory")))
+comp_cor <- function(cp, legend) {
+  info <- mk[mk$cell_type %in% cp$types, ]
+  info <- info[order(factor(info$cell_type, levels = cp$types), factor(info$exposure_group, levels = grp_levels), info$batch), ]
+  x <- t(as.matrix(info[, names(mk_lineage)[mk_lineage %in% cp$genes]]))
+  anno <- function(which) HeatmapAnnotation(`Cell type` = info$cell_type, `Exposure group` = info$exposure_group,
+                                            Batch = info$batch, which = which, show_legend = FALSE,
+                                            show_annotation_name = which == "column",
+                                            annotation_name_side = ifelse(which == "column", "left", "bottom"),
+                                            annotation_name_gp = gpar(fontsize = 11),
+                                            col = list(`Cell type` = cell_type_colors, `Exposure group` = exposure_colors,
+                                                       Batch = batch_colors))
+  split <- factor(info$cell_type, levels = cp$types)
+  ht <- Heatmap(cor(x - rowMeans(x)), name = "Pearson r", col = colorRamp2(c(-1, 0, 1), c("#2166AC", "white", "#B2182B")),
+                cluster_rows = FALSE, cluster_columns = FALSE, show_row_names = FALSE, show_column_names = FALSE,
+                row_split = split, column_split = split, row_title_rot = 0,
+                row_title_gp = gpar(fontsize = 11), column_title_gp = gpar(fontsize = 11),
+                row_gap = unit(0.5, "mm"), column_gap = unit(0.5, "mm"), show_heatmap_legend = legend,
+                top_annotation = anno("column"), left_annotation = anno("row"), use_raster = TRUE)
+  patchwork::wrap_elements(full = grid::grid.grabExpr(draw(ht)))
+}
+pC_all <- patchwork::wrap_plots(patchwork::wrap_plots(comp_cor(compartments$B, FALSE), comp_cor(compartments$Mono, FALSE), ncol = 2),
+                                comp_cor(compartments$T, TRUE), ncol = 1, heights = c(1, 1.6))
+pC <- patchwork::wrap_elements(full = patchwork::patchworkGrob(pC_all))
 
-fig <- patchwork::wrap_plots(pA, pB, pC, ncol = 1, heights = c(0.55, 1, 1.1)) +
+fig <- patchwork::wrap_plots(pA, pB, pC, ncol = 1, heights = c(0.55, 1, 1.4)) +
   patchwork::plot_annotation(tag_levels = "A") & theme(plot.tag = element_text(face = "bold", size = 18))
-ggsave(file.path(fig_dir, "supplementary_figure_2_sex_markers.pdf"), fig, width = 14, height = 28, useDingbats = FALSE)
-ggsave(file.path(fig_dir, "supplementary_figure_2_sex_markers.png"), fig, width = 14, height = 28, dpi = 300, bg = "white")
+ggsave(file.path(fig_dir, "supplementary_figure_2_sex_markers.pdf"), fig, width = 14, height = 32, useDingbats = FALSE)
+ggsave(file.path(fig_dir, "supplementary_figure_2_sex_markers.png"), fig, width = 14, height = 32, dpi = 300, bg = "white")
