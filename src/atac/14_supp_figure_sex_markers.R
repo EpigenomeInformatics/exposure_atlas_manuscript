@@ -27,9 +27,13 @@ exposure_colors <- c("C19_ctrl" = "#4F619D", "C19_mild" = "#8FBC8F", "C19_mod" =
                      "HIV_ctrl" = "#4F619D", "HIV_acu" = "#893368", "HIV_chr" = "#825CA3",
                      "Influenza_ctrl" = "#4F619D", "Influenza_d3" = "#FFD34E", "Influenza_d6" = "#EBB332",
                      "Influenza_d30" = "#E1861A", "OP_low" = "#BADBF4", "OP_med" = "#94A9D3", "OP_high" = "#16528A")
-theme_paper <- theme_classic(base_size = 14) +
+# one page (8.5 x 11 in) with the font sizes of Figure 1
+theme_paper <- theme_classic(base_size = 8) +
   theme(strip.background = element_blank(), strip.text = element_text(face = "bold"),
-        axis.text = element_text(colour = "black"), panel.border = element_rect(colour = "black", fill = NA))
+        axis.text = element_text(colour = "black"), panel.border = element_rect(colour = "black", fill = NA),
+        legend.key.size = unit(3, "mm"))
+ht_opt(legend_title_gp = gpar(fontsize = 7, fontface = "bold"), legend_labels_gp = gpar(fontsize = 6),
+       legend_grid_height = unit(3, "mm"), legend_grid_width = unit(3, "mm"), simple_anno_size = unit(2.5, "mm"))
 
 # A: molecular sex; LDA refit as in 01_v2 (trained where recorded sex agrees with the XIST call)
 sex <- read.csv(file.path(fig_dir, "sex_prediction_metrics.csv"), stringsAsFactors = FALSE)
@@ -46,8 +50,8 @@ sex$Recorded <- ifelse(is.na(sex$Sex), "not recorded", sex$Sex)
 sex$cohort <- factor(cohort_labels[sex$exposure_type], levels = cohort_labels)
 
 pA <- ggplot(sex, aes(x = log_chrY, y = log_xist)) +
-  geom_contour(data = sex_grid, aes(z = p_male), breaks = 0.5, colour = "grey35", linetype = "dashed", linewidth = 0.5) +
-  geom_point(aes(colour = Sex_predicted, shape = Recorded), size = 2.8, alpha = 0.9) +
+  geom_contour(data = sex_grid, aes(z = p_male), breaks = 0.5, colour = "grey35", linetype = "dashed", linewidth = 0.4) +
+  geom_point(aes(colour = Sex_predicted, shape = Recorded), size = 1.6, alpha = 0.9) +
   facet_wrap(~ cohort, nrow = 1) +
   scale_colour_manual(values = c(Female = "#E64B35", Male = "#3C5488"), name = "Inferred sex") +
   scale_shape_manual(values = c(Female = 17, Male = 15, `not recorded` = 1), name = "Recorded sex") +
@@ -81,24 +85,19 @@ mk_z <- t(scale(t(mk_mat)))
 batches <- sort(unique(col_info$batch))
 batch_colors <- setNames(grey.colors(length(batches), start = 0.15, end = 0.9), batches)
 gs_pal <- ArchR::paletteContinuous(set = "solarExtra")
+anno_cols <- list(`Cell type` = cell_type_colors, `Exposure group` = exposure_colors, Batch = batch_colors)
 
 ht <- Heatmap(mk_z, name = "z-score", col = colorRamp2(seq(-2, 2, length.out = length(gs_pal)), gs_pal),
               cluster_rows = FALSE, cluster_columns = FALSE, show_column_names = FALSE,
               row_split = factor(mk_lineage, levels = unique(mk_lineage)), row_title_rot = 0,
-              row_title_gp = gpar(fontsize = 12), row_names_side = "left", row_names_gp = gpar(fontsize = 10),
+              row_title_gp = gpar(fontsize = 7), row_names_side = "left", row_names_gp = gpar(fontsize = 5),
               column_split = factor(col_info$cell_type, levels = ct_levels), column_title = NULL,
-              column_gap = unit(1, "mm"),
+              row_gap = unit(0.7, "mm"), column_gap = unit(0.7, "mm"),
               top_annotation = HeatmapAnnotation(`Cell type` = col_info$cell_type,
                                                  `Exposure group` = col_info$exposure_group,
-                                                 Batch = col_info$batch,
-                                                 col = list(`Cell type` = cell_type_colors,
-                                                            `Exposure group` = exposure_colors,
-                                                            Batch = batch_colors),
-                                                 annotation_legend_param = list(`Exposure group` = list(
-                                                   at = intersect(grp_levels, col_info$exposure_group))),
-                                                 annotation_name_side = "left",
-                                                 annotation_name_gp = gpar(fontsize = 11)))
-pB <- patchwork::wrap_elements(full = grid::grid.grabExpr(draw(ht, merge_legend = TRUE)))
+                                                 Batch = col_info$batch, col = anno_cols, show_legend = FALSE,
+                                                 annotation_name_side = "left", annotation_name_gp = gpar(fontsize = 6)))
+pB <- patchwork::wrap_elements(full = grid::grid.grabExpr(draw(ht), width = 8.5, height = 4.4))
 
 # C: correlogram of the sample profiles on the naive/memory and CD14/CD16 markers, blocks by cell type
 sub_genes <- names(mk_lineage)[mk_lineage %in% c("T naive", "T memory", "B naive", "B memory", "Mono CD14", "Mono CD16")]
@@ -107,22 +106,24 @@ smp_info <- mk[smp_ord, ]
 mk_c <- scale(as.matrix(mk[, sub_genes]), center = TRUE, scale = FALSE)
 smp_cor <- cor(t(mk_c[smp_ord, ]))
 smp_split <- factor(smp_info$cell_type, levels = ct_levels)
-smp_anno <- function(which) HeatmapAnnotation(`Cell type` = smp_info$cell_type, `Exposure group` = smp_info$exposure_group,
-                                              Batch = smp_info$batch, which = which, show_legend = FALSE,
-                                              show_annotation_name = which == "column",
-                                              annotation_name_side = ifelse(which == "column", "left", "bottom"),
-                                              annotation_name_gp = gpar(fontsize = 11),
-                                              col = list(`Cell type` = cell_type_colors, `Exposure group` = exposure_colors,
-                                                         Batch = batch_colors))
 ht_cor <- Heatmap(smp_cor, name = "Pearson r", col = colorRamp2(c(-1, 0, 1), c("#2166AC", "white", "#B2182B")),
                   cluster_rows = FALSE, cluster_columns = FALSE, show_row_names = FALSE, show_column_names = FALSE,
-                  row_split = smp_split, column_split = smp_split, row_title_rot = 0, column_title_rot = 90,
-                  row_title_gp = gpar(fontsize = 11), column_title_gp = gpar(fontsize = 11),
-                  row_gap = unit(0.5, "mm"), column_gap = unit(0.5, "mm"),
-                  top_annotation = smp_anno("column"), left_annotation = smp_anno("row"), use_raster = TRUE)
-pC <- patchwork::wrap_elements(full = grid::grid.grabExpr(draw(ht_cor)))
+                  row_split = smp_split, column_split = smp_split, row_title_rot = 0, column_title = NULL,
+                  row_title_gp = gpar(fontsize = 7), row_gap = unit(0.4, "mm"), column_gap = unit(0.4, "mm"),
+                  width = unit(3.6, "in"), height = unit(3.6, "in"),
+                  top_annotation = HeatmapAnnotation(`Cell type` = smp_info$cell_type,
+                                                     `Exposure group` = smp_info$exposure_group,
+                                                     Batch = smp_info$batch, col = anno_cols,
+                                                     annotation_legend_param = list(`Exposure group` = list(
+                                                       at = intersect(grp_levels, smp_info$exposure_group))),
+                                                     annotation_name_side = "left", annotation_name_gp = gpar(fontsize = 6)),
+                  left_annotation = rowAnnotation(`Cell type` = smp_info$cell_type, `Exposure group` = smp_info$exposure_group,
+                                                  Batch = smp_info$batch, col = anno_cols, show_legend = FALSE,
+                                                  show_annotation_name = FALSE),
+                  use_raster = TRUE)
+pC <- patchwork::wrap_elements(full = grid::grid.grabExpr(draw(ht_cor, merge_legend = TRUE), width = 8.5, height = 4.3))
 
-fig <- patchwork::wrap_plots(pA, pB, pC, ncol = 1, heights = c(0.55, 1, 1.1)) +
-  patchwork::plot_annotation(tag_levels = "A") & theme(plot.tag = element_text(face = "bold", size = 18))
-ggsave(file.path(fig_dir, "supplementary_figure_2_sex_markers.pdf"), fig, width = 14, height = 30, useDingbats = FALSE)
-ggsave(file.path(fig_dir, "supplementary_figure_2_sex_markers.png"), fig, width = 14, height = 30, dpi = 300, bg = "white")
+fig <- patchwork::wrap_plots(pA, pB, pC, ncol = 1, heights = c(2.3, 4.4, 4.3)) +
+  patchwork::plot_annotation(tag_levels = "A") & theme(plot.tag = element_text(face = "bold", size = 14))
+ggsave(file.path(fig_dir, "supplementary_figure_2_sex_markers.pdf"), fig, width = 8.5, height = 11, useDingbats = FALSE)
+ggsave(file.path(fig_dir, "supplementary_figure_2_sex_markers.png"), fig, width = 8.5, height = 11, dpi = 300, bg = "white")
