@@ -465,32 +465,59 @@ conf <- dplyr::bind_rows(conf_tab(acc_t, "accessibility cell -> nearest methylat
                          conf_tab(meth_t, "methylation cell -> nearest accessibility cell"))
 write.csv(dplyr::rename(conf, n_cells = Freq), file.path(plot_dir, "crossmodal_tcell_confusion.csv"), row.names = FALSE)
 
-# paper style (Supplementary Figure 1H): classic theme, black panel border, bold strips
-theme_resp <- theme_classic(base_size = 12) +
-  theme(plot.title = element_text(face = "bold", hjust = 0, size = 16),
-        strip.background = element_blank(), strip.text = element_text(face = "bold"),
-        axis.text = element_text(colour = "black"), panel.border = element_rect(colour = "black", fill = NA))
-conf_plot <- function(d, ttl, xl, yl) {
-  ggplot(d, aes(x = to, y = from, fill = frac)) +
-    geom_tile(colour = "white") +
-    geom_text(aes(label = ifelse(frac >= 0.01, paste0(round(100 * frac), "%"), "")), size = 3.5) +
-    scale_fill_gradient(low = "white", high = "#08519c", limits = c(0, 1), labels = scales::percent, name = "Cells") +
-    labs(title = ttl, x = xl, y = yl) +
-    theme_resp +
-    theme(axis.text.x = element_text(angle = 45, hjust = 1))
+# Figure 4A style: Reds contingency heatmaps with cell-type colour bars
+cell_type_colors_atac <- c("B_mem" = "#AE017E", "B_naive" = "#F768A1", "DC" = "#67000D", "Mono_CD14" = "#FE9929",
+                           "Mono_CD16" = "#CC4C02", "NK_CD16" = "#A65628", "Plasma" = "#A106BD", "T_mait" = "#41B6C4",
+                           "T_mem_CD4" = "#4292c6", "T_mem_CD8" = "#0074cc", "T_mix" = "#888FB5", "T_naive" = "#C7E9B4")
+cell_type_colors_meth <- c(cell_type_colors, "Other-cell" = "#CCCCCC")
+cs_reds <- circlize::colorRamp2(seq(0, 1, length.out = 9), colpal.cont(9, "cb.Reds"))
+conf_heatmap <- function(d, row_cols, col_cols, row_ttl, col_ttl) {
+  m <- xtabs(frac ~ from + to, data = d)
+  m <- unclass(m)[intersect(names(row_cols), rownames(m)), intersect(names(col_cols), colnames(m)), drop = FALSE]
+  ht <- Heatmap(m, name = "Cells", col = cs_reds, cluster_rows = FALSE, cluster_columns = FALSE,
+                row_title = row_ttl, column_title = col_ttl, column_title_side = "bottom",
+                row_names_side = "left", column_names_rot = 45, rect_gp = gpar(col = "white"),
+                heatmap_legend_param = list(at = c(0, 0.5, 1), labels = c("0%", "50%", "100%")),
+                cell_fun = function(j, i, x, y, w, h, fill) {
+                  if (m[i, j] >= 0.01) grid.text(paste0(round(100 * m[i, j]), "%"), x, y, gp = gpar(fontsize = 9))
+                },
+                left_annotation = rowAnnotation(class = rownames(m), col = list(class = row_cols[rownames(m)]),
+                                                show_annotation_name = FALSE, show_legend = FALSE),
+                top_annotation = HeatmapAnnotation(class = colnames(m), col = list(class = col_cols[colnames(m)]),
+                                                   show_annotation_name = FALSE, show_legend = FALSE))
+  patchwork::wrap_elements(full = grid::grid.grabExpr(draw(ht)))
 }
-pA_conc <- conf_plot(dplyr::filter(conf, grepl("^accessibility", direction)), "A",
-                     "Label of nearest methylation cell (FACS-sorted)", "Accessibility cell type")
-pB_conc <- conf_plot(dplyr::filter(conf, grepl("^methylation", direction)), "B",
-                     "Label of nearest accessibility cell", "Methylation cell type (FACS-sorted)")
-pC_conc <- ggplot(hc_diffs, aes(x = diff_all, y = diff_concordant)) +
-  geom_abline(slope = 1, intercept = 0, linetype = "dashed", colour = "grey50") +
-  geom_point(size = 0.8, alpha = 0.6) +
+pA_conc <- conf_heatmap(dplyr::filter(conf, grepl("^accessibility", direction)),
+                        cell_type_colors_atac, cell_type_colors_meth,
+                        "Accessibility cell type", "Label of nearest methylation cell (FACS-sorted)")
+pB_conc <- conf_heatmap(dplyr::filter(conf, grepl("^methylation", direction)),
+                        cell_type_colors_meth, cell_type_colors_atac,
+                        "Methylation cell type (FACS-sorted)", "Label of nearest accessibility cell")
+
+# Figure 4D style: one point per motif, coloured by chromVAR naive vs memory test
+cvar_padj <- dplyr::bind_rows(lapply(c(CD4 = "cd4", CD8 = "cd8"), function(s) {
+  d <- readRDS(file.path(sannot_dir, paste0("diff_res_", s, "tmem_cvar.rds")))
+  data.frame(motif = rownames(d), chromVAR_padj = d$p_value_adjusted)
+}), .id = "lineage")
+hc_plot <- dplyr::left_join(hc_diffs, cvar_padj, by = c("lineage", "motif")) %>%
+  dplyr::mutate(color = ifelse(abs(diff_all) > 0.5 & chromVAR_padj < 0.05, "cVARDiff", "NotDiff"),
+                lineage = paste0(lineage, "+ T cells"))
+hc_r <- hc_summary %>% dplyr::mutate(lineage = paste0(lineage, "+ T cells"),
+                                     label = paste("Correlation: ", round(pearson_r, 3)))
+pC_conc <- ggplot(hc_plot, aes(x = diff_all, y = diff_concordant, color = color)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "black") +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "black") +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey50") +
+  geom_point(size = 2, alpha = 0.8) +
+  geom_text(data = hc_r, aes(x = -Inf, y = Inf, label = label), inherit.aes = FALSE, hjust = -0.1, vjust = 1.5, size = 5) +
   facet_wrap(~lineage) +
-  labs(title = "C", x = "chromVAR z difference, naive - memory (all cells)",
-       y = "chromVAR z difference\n(concordant cells only)") +
-  theme_resp
-fig_conc <- patchwork::wrap_plots(patchwork::wrap_plots(pA_conc, pB_conc, ncol = 2), pC_conc, ncol = 1, heights = c(1, 0.9))
+  scale_color_manual(values = c("cVARDiff" = "purple", "NotDiff" = "skyblue"), name = NULL) +
+  labs(x = "cVAR Z-score difference, naive - memory (all cells)",
+       y = "cVAR Z-score difference,\nnaive - memory (concordant cells)") +
+  theme_classic(base_size = 16) +
+  theme(strip.background = element_blank(), strip.text = element_text(face = "bold"))
+fig_conc <- patchwork::wrap_plots(patchwork::wrap_plots(pA_conc, pB_conc, ncol = 2), pC_conc, ncol = 1, heights = c(1, 0.9)) +
+  patchwork::plot_annotation(tag_levels = "A") & theme(plot.tag = element_text(face = "bold", size = 16))
 ggsave(file.path(plot_dir, "response_figure_6_crossmodal.pdf"), fig_conc, width = 13, height = 11, useDingbats = FALSE)
 ggsave(file.path(plot_dir, "response_figure_6_crossmodal.png"), fig_conc, width = 13, height = 11, dpi = 300, bg = "white")
 #####################################################################

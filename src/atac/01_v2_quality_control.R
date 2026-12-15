@@ -1420,59 +1420,64 @@ theme_resp <- theme_classic(base_size = 11) +
         strip.text = element_text(face = "bold"))
 cohort_cols <- c("COVID-19" = "#3b6ea5", "HIV" = "#c1741f", "Influenza" = "#4f8a5b", "OP" = "#7a5c9e")
 
-ct_levels  <- sort(unique(cc$ClusterCellTypes))
-unc_levels <- unc_major$Clusters[order(match(unc_major$unc_type, ct_levels))]
+ct_levels <- sort(unique(cc$ClusterCellTypes))
+heat_fill <- scale_fill_gradient(low = "white", high = "#4d004b", limits = c(0, 100), na.value = "grey90", guide = "none")
+heat_text <- scale_colour_manual(values = c(`TRUE` = "white", `FALSE` = "black"), guide = "none")
 
-# A: cells whose uncorrected cluster has their cell type, per cohort, against chance
-cc$recovered <- unc_major$unc_type[match(cc$Clusters, unc_major$Clusters)] == cc$ClusterCellTypes
-y_of <- function(t) match(t, rev(ct_levels))
-rec_cohort <- cc %>%
-  dplyr::group_by(cell_type = ClusterCellTypes, cohort) %>%
-  dplyr::summarise(frac = mean(recovered), n = dplyr::n(), .groups = "drop") %>%
-  dplyr::filter(n >= 20) %>%
-  dplyr::mutate(y = y_of(cell_type) + c(-0.24, -0.08, 0.08, 0.24)[match(cohort, names(cohort_cols))])
-# chance: share of all cells sitting in clusters whose majority is that cell type
-rec_chance <- data.frame(cell_type = ct_levels,
-                         chance = sapply(ct_levels, function(t) sum(ct_unc$n[ct_unc$unc_type == t])) / nrow(cc),
-                         share = as.numeric(table(factor(cc$ClusterCellTypes, levels = ct_levels))) / nrow(cc)) %>%
-  dplyr::mutate(y = y_of(cell_type))
-sub_A <- sprintf(paste0("Grey bars: expected by chance. All cells: %.0f%% keep their type (chance %.0f%%).\n",
-                        "Adjusted Rand index (0 = chance, 1 = identical): %s"),
-                 100 * mean(cc$recovered), 100 * sum(rec_chance$share * rec_chance$chance),
-                 paste(sprintf("%s %.2f", stab_ari$cohort, stab_ari$ARI), collapse = ", "))
-pA <- ggplot(rec_cohort) +
-  geom_rect(data = rec_chance, aes(xmin = 0, xmax = chance, ymin = y - 0.38, ymax = y + 0.38), fill = "grey80") +
-  geom_point(aes(x = frac, y = y, colour = cohort), size = 2.6) +
-  scale_colour_manual(values = cohort_cols, name = NULL) +
-  scale_x_continuous(limits = c(0, 1), labels = function(x) paste0(100 * x, "%")) +
-  scale_y_continuous(breaks = seq_along(ct_levels), labels = rev(ct_levels), expand = expansion(add = 0.5)) +
-  labs(title = "A", subtitle = sub_A, y = NULL,
-       x = "Cells that land in a cluster of the same cell type when clustered without Harmony") +
-  theme_resp +
-  theme(legend.position = "bottom", panel.grid.major.y = element_blank())
-
-# B: where each cell type goes without Harmony; strip = cohort make-up of each uncorrected cluster
-cl_cohort <- cc %>%
-  dplyr::count(Clusters, cohort) %>%
+# A: each uncorrected cluster split into Harmony cell types (rows sum to 100%)
+unc_ct <- cc %>%
+  dplyr::count(Clusters, ClusterCellTypes) %>%
   dplyr::group_by(Clusters) %>%
-  dplyr::mutate(frac = n / sum(n)) %>%
-  dplyr::ungroup()
-pB_strip <- ggplot(cl_cohort, aes(x = factor(Clusters, levels = unc_levels), y = frac, fill = cohort)) +
-  geom_col(width = 0.95) +
-  scale_fill_manual(values = cohort_cols, guide = "none") +
-  scale_y_continuous(breaks = c(0, 1), labels = c("0", "100%"), expand = c(0, 0)) +
-  labs(title = "B", x = NULL, y = "Cohort\nmake-up") +
+  dplyr::mutate(pct = 100 * n / sum(n)) %>%
+  dplyr::ungroup() %>%
+  dplyr::left_join(unc_major, by = "Clusters") %>%
+  dplyr::mutate(row = paste0(Clusters, " (", unc_type, ")"))
+row_levels <- unc_ct %>%
+  dplyr::filter(ClusterCellTypes == unc_type) %>%
+  dplyr::arrange(match(unc_type, ct_levels), dplyr::desc(pct)) %>%
+  dplyr::pull(row)
+pA <- ggplot(unc_ct, aes(x = factor(ClusterCellTypes, levels = ct_levels), y = factor(row, levels = rev(row_levels)))) +
+  geom_tile(aes(fill = pct), colour = "white") +
+  geom_text(aes(label = ifelse(pct >= 10, round(pct), ""), colour = pct > 55), size = 3) +
+  heat_fill + heat_text +
+  labs(title = "A  Each cluster found without Harmony holds one main cell type",
+       x = "Cell type with Harmony (% of the cluster's cells)", y = "Cluster without Harmony (main cell type)") +
   theme_resp +
-  theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), panel.grid.major = element_blank())
-pB <- ggplot(ct_unc, aes(x = factor(Clusters, levels = unc_levels),
-                         y = factor(ClusterCellTypes, levels = rev(ct_levels)), fill = frac)) +
-  geom_tile(colour = "white") +
-  scale_fill_gradient(low = "white", high = "#4d004b", limits = c(0, 1), name = "Fraction of\ncell type") +
-  labs(x = "Clusters without Harmony (IterativeLSI)", y = "Cell type (with Harmony)") +
-  theme_resp +
-  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))
+  theme(panel.grid.major = element_blank(), axis.text.x = element_text(angle = 45, hjust = 1))
 
-fig_stab <- patchwork::wrap_plots(pA, pB_strip, pB, ncol = 1, heights = c(1.1, 0.2, 1))
+cl_cohort <- unc_ct %>%
+  dplyr::distinct(Clusters, row) %>%
+  dplyr::left_join(dplyr::count(cc, Clusters, cohort), by = "Clusters")
+pA_bar <- ggplot(cl_cohort, aes(x = n, y = factor(row, levels = rev(row_levels)), fill = cohort)) +
+  geom_col(position = "fill", width = 0.85) +
+  scale_fill_manual(values = cohort_cols, name = NULL) +
+  scale_x_continuous(breaks = c(0, 1), labels = c("0", "100%"), expand = c(0, 0)) +
+  labs(x = "Cohorts in\ncluster", y = NULL) +
+  theme_resp +
+  theme(axis.text.y = element_blank(), axis.ticks.y = element_blank(), panel.grid.major = element_blank())
+
+# B: median per exposure group of the per-sample % recovered without Harmony
+grp_levels <- c("C19_ctrl", "C19_mild", "C19_mod", "C19_sev", "Influenza_ctrl", "Influenza_d3", "Influenza_d6",
+                "Influenza_d30", "HIV_ctrl", "HIV_acu", "HIV_chr", "OP_low", "OP_med", "OP_high")
+grp_rec <- conf %>%
+  dplyr::filter(n_cells >= 20) %>%
+  dplyr::group_by(cohort, exposure_group, cell_type) %>%
+  dplyr::summarise(pct = 100 * median(frac_recovered_without_harmony), .groups = "drop")
+grp_rec <- tidyr::crossing(dplyr::distinct(conf, cohort, exposure_group), cell_type = ct_levels) %>%
+  dplyr::left_join(grp_rec, by = c("cohort", "exposure_group", "cell_type"))
+pB <- ggplot(grp_rec, aes(x = factor(cell_type, levels = ct_levels), y = factor(exposure_group, levels = rev(grp_levels)))) +
+  geom_tile(aes(fill = pct), colour = "white") +
+  geom_text(aes(label = ifelse(is.na(pct), "", round(pct)), colour = pct > 55), size = 3) +
+  heat_fill + heat_text +
+  facet_grid(factor(cohort, levels = c("COVID-19", "Influenza", "HIV", "OP")) ~ ., scales = "free_y", space = "free_y") +
+  labs(title = "B  Agreement depends on the batch, not on the disease group or time point",
+       x = "Cell type with Harmony (median % of a sample's cells in a no-Harmony cluster of the same type)", y = NULL) +
+  theme_resp +
+  theme(panel.grid.major = element_blank(), axis.text.x = element_text(angle = 45, hjust = 1),
+        strip.text.y = element_text(angle = 0, hjust = 0))
+
+fig_stab <- patchwork::wrap_plots(patchwork::wrap_plots(pA, pA_bar, widths = c(1, 0.15)), pB,
+                                  ncol = 1, heights = c(25, 16))
 ggsave(file.path(repo_dir, "figures/response_figure_4_harmony.pdf"), fig_stab, width = 10, height = 12, useDingbats = FALSE)
 ggsave(file.path(repo_dir, "figures/response_figure_4_harmony.png"), fig_stab, width = 10, height = 12, dpi = 300, bg = "white")
 
