@@ -103,9 +103,10 @@ final_layout <- tibble::tribble(
     "clusters was assigned to a cell type using the Jaccard similarity between its",
     "cells and the mapped scRNA-seq labels; reported with the final assigned cell",
     "type and cluster size. Label columns are Jaccard indices (0 to 1), not cell",
-    "counts, so a row does not sum to the cluster size. Right: defining genes per",
-    "cluster from non-imputed gene scores (canonical markers and the top 10 by mean",
-    "difference; Wilcoxon test with matched background, FDR <= 0.05, log2FC >= 0.25)"),
+    "counts, so a row does not sum to the cluster size. The last two columns list the",
+    "defining genes per cluster from non-imputed gene scores, ordered by mean difference:",
+    "canonical markers and the top 10 genes (Wilcoxon test with matched background,",
+    "FDR <= 0.05, log2FC >= 0.25)"),
   "Table S4",    paste(
     "Association of the IterativeLSI and Harmony dimensions with known covariates",
     "at the sample x cell-type pseudobulk level, the only level at which cell type",
@@ -439,6 +440,14 @@ within_ct_supp <- read_optional(within_ct_csv,
 #     the carried-over sheet had lost its decimal points (0.4947 -> 4947)
 jacc_supp <- read.delim(jacc_tsv, stringsAsFactors = FALSE, check.names = FALSE)
 jacc_cols <- setdiff(colnames(jacc_supp), c("Cluster", "Final_CellType", "N_cells"))
+# defining genes per cluster as list columns, so S3 is one table
+cl_genes <- read.csv(cl_markers_csv, stringsAsFactors = FALSE) %>%
+  dplyr::arrange(dplyr::desc(MeanDiff)) %>%
+  dplyr::group_by(Cluster = cluster) %>%
+  dplyr::summarise(`Canonical markers` = paste(gene[marker == "canonical"], collapse = ", "),
+                   `Top 10 defining genes` = paste(gene[marker == "top 10"], collapse = ", "),
+                   .groups = "drop")
+jacc_supp <- dplyr::left_join(jacc_supp, cl_genes, by = "Cluster")
 
 # (g) moderate vs severe DAR overlap (08_1_chraccr_plots.R), written beside the S11 DAR table
 modsev <- read.csv(modsev_csv, stringsAsFactors = FALSE)
@@ -584,10 +593,6 @@ if (!(all(names(new_content) %in% names(wb)) &&
   # S9: exhaustion signature per subcluster, two columns right of the marker table
   openxlsx::writeData(wb, "Table S9", read.csv(tex_sig_csv, stringsAsFactors = FALSE),
                       startCol = ncol(new_content[["Table S9"]]) + 2, headerStyle = hdr)
-
-  # S3: defining genes per cluster, two columns right of the Jaccard table
-  openxlsx::writeData(wb, "Table S3", read.csv(cl_markers_csv, stringsAsFactors = FALSE),
-                      startCol = ncol(jacc_supp) + 2, headerStyle = hdr)
 
   # S25 and S28: second table two columns right of the first
   openxlsx::writeData(wb, "Table S25", read.csv(xmod_hc_csv, stringsAsFactors = FALSE),
