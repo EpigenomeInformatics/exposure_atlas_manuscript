@@ -107,7 +107,7 @@ smp_cor <- cor(t(mk_c[smp_ord, names(mk_lineage)]))
 smp_split <- factor(smp_info$cell_type, levels = ct_levels)
 smp_anno <- function(which) HeatmapAnnotation(`Cell type` = smp_info$cell_type, `Exposure group` = smp_info$exposure_group,
                                               Batch = smp_info$batch, which = which, show_legend = FALSE,
-                                              show_annotation_name = which == "column", annotation_name_side = "left",
+                                              show_annotation_name = which == "column", annotation_name_side = ifelse(which == "column", "left", "bottom"),
                                               annotation_name_gp = gpar(fontsize = 11),
                                               col = list(`Cell type` = cell_type_colors, `Exposure group` = exposure_colors,
                                                          Batch = batch_colors))

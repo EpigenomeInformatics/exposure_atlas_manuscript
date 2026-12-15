@@ -144,7 +144,7 @@ smp_cor <- cor(mk_c[names(mk_lineage), smp_ord])
 smp_split <- factor(smp_info$cell_type, levels = ct_levels)
 smp_anno <- function(which) HeatmapAnnotation(Cell_Type = smp_info$cell_type, Condition = smp_info$exposure_group,
                                               Batch = smp_info$batch, which = which, show_legend = FALSE,
-                                              show_annotation_name = which == "column", annotation_name_side = "left",
+                                              show_annotation_name = which == "column", annotation_name_side = ifelse(which == "column", "left", "bottom"),
                                               col = list(Cell_Type = cell_type_colors, Condition = exposure_colors,
                                                          Batch = batch_colors))
 ht_cor <- Heatmap(smp_cor, name = "Pearson r", col = colorRamp2(seq(-1, 1, length.out = length(colors.cv)), colors.cv),
