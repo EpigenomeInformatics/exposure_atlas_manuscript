@@ -154,8 +154,8 @@ final_layout <- tibble::tribble(
     "per cell type, comparison and adjustment set: region counts, overlap, direction",
     "concordance and the correlation of fold changes"),
   "Table S14",   paste(
-    "Bulk RNA-seq differential expression results for CD14+ monocytes",
-    "(filtered: adj p < 0.05 and |log2FC| > 0.5)"),
+    "Differential gene expression derived from scRNA-seq for CD14+ monocytes",
+    "(control vs severe COVID-19; filtered: adj p < 0.05 and |log2FC| > 0.5)"),
   "Table S15",   paste(
     "Differential gene activity and gene expression of protein-coding genes",
     "for COVID-19 severe vs control in CD14+ monocytes"),
