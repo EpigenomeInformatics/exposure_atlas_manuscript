@@ -1422,34 +1422,59 @@ cohort_cols <- c("COVID-19" = "#3b6ea5", "HIV" = "#c1741f", "Influenza" = "#4f8a
 
 ct_levels  <- sort(unique(cc$ClusterCellTypes))
 unc_levels <- unc_major$Clusters[order(match(unc_major$unc_type, ct_levels))]
-pA <- ggplot(ct_unc, aes(x = factor(Clusters, levels = unc_levels),
+
+# A: cells whose uncorrected cluster has their cell type, per cohort, against chance
+cc$recovered <- unc_major$unc_type[match(cc$Clusters, unc_major$Clusters)] == cc$ClusterCellTypes
+y_of <- function(t) match(t, rev(ct_levels))
+rec_cohort <- cc %>%
+  dplyr::group_by(cell_type = ClusterCellTypes, cohort) %>%
+  dplyr::summarise(frac = mean(recovered), n = dplyr::n(), .groups = "drop") %>%
+  dplyr::filter(n >= 20) %>%
+  dplyr::mutate(y = y_of(cell_type) + c(-0.24, -0.08, 0.08, 0.24)[match(cohort, names(cohort_cols))])
+# chance: share of all cells sitting in clusters whose majority is that cell type
+rec_chance <- data.frame(cell_type = ct_levels,
+                         chance = sapply(ct_levels, function(t) sum(ct_unc$n[ct_unc$unc_type == t])) / nrow(cc),
+                         share = as.numeric(table(factor(cc$ClusterCellTypes, levels = ct_levels))) / nrow(cc)) %>%
+  dplyr::mutate(y = y_of(cell_type))
+sub_A <- sprintf(paste0("Grey bars: expected by chance. All cells: %.0f%% keep their type (chance %.0f%%).\n",
+                        "Adjusted Rand index (0 = chance, 1 = identical): %s"),
+                 100 * mean(cc$recovered), 100 * sum(rec_chance$share * rec_chance$chance),
+                 paste(sprintf("%s %.2f", stab_ari$cohort, stab_ari$ARI), collapse = ", "))
+pA <- ggplot(rec_cohort) +
+  geom_rect(data = rec_chance, aes(xmin = 0, xmax = chance, ymin = y - 0.38, ymax = y + 0.38), fill = "grey80") +
+  geom_point(aes(x = frac, y = y, colour = cohort), size = 2.6) +
+  scale_colour_manual(values = cohort_cols, name = NULL) +
+  scale_x_continuous(limits = c(0, 1), labels = function(x) paste0(100 * x, "%")) +
+  scale_y_continuous(breaks = seq_along(ct_levels), labels = rev(ct_levels), expand = expansion(add = 0.5)) +
+  labs(title = "A", subtitle = sub_A, y = NULL,
+       x = "Cells that land in a cluster of the same cell type when clustered without Harmony") +
+  theme_resp +
+  theme(legend.position = "bottom", panel.grid.major.y = element_blank())
+
+# B: where each cell type goes without Harmony; strip = cohort make-up of each uncorrected cluster
+cl_cohort <- cc %>%
+  dplyr::count(Clusters, cohort) %>%
+  dplyr::group_by(Clusters) %>%
+  dplyr::mutate(frac = n / sum(n)) %>%
+  dplyr::ungroup()
+pB_strip <- ggplot(cl_cohort, aes(x = factor(Clusters, levels = unc_levels), y = frac, fill = cohort)) +
+  geom_col(width = 0.95) +
+  scale_fill_manual(values = cohort_cols, guide = "none") +
+  scale_y_continuous(breaks = c(0, 1), labels = c("0", "100%"), expand = c(0, 0)) +
+  labs(title = "B", x = NULL, y = "Cohort\nmake-up") +
+  theme_resp +
+  theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), panel.grid.major = element_blank())
+pB <- ggplot(ct_unc, aes(x = factor(Clusters, levels = unc_levels),
                          y = factor(ClusterCellTypes, levels = rev(ct_levels)), fill = frac)) +
   geom_tile(colour = "white") +
   scale_fill_gradient(low = "white", high = "#4d004b", limits = c(0, 1), name = "Fraction of\ncell type") +
-  labs(title = "A", x = "Clusters without Harmony (IterativeLSI)", y = "Cell type (Harmony clusters)") +
+  labs(x = "Clusters without Harmony (IterativeLSI)", y = "Cell type (with Harmony)") +
   theme_resp +
   theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))
 
-conf_long <- conf %>%
-  dplyr::filter(n_cells >= 20) %>%
-  tidyr::pivot_longer(c(frac_recovered_without_harmony, frac_label_transfer_agrees),
-                      names_to = "metric", values_to = "frac") %>%
-  dplyr::mutate(metric = dplyr::recode(metric,
-    frac_recovered_without_harmony = "Same cell type without Harmony",
-    frac_label_transfer_agrees = "Label transfer (uncorrected) agrees"))
-pB <- ggplot(conf_long, aes(x = factor(cell_type, levels = ct_levels), y = frac)) +
-  geom_boxplot(outlier.shape = NA, fill = "grey95") +
-  geom_jitter(aes(colour = cohort), width = 0.2, height = 0, size = 1.2, alpha = 0.8) +
-  facet_wrap(~metric, ncol = 1) +
-  scale_colour_manual(values = cohort_cols, name = NULL) +
-  scale_y_continuous(limits = c(0, 1)) +
-  labs(title = "B", x = NULL, y = "Fraction of cells per sample") +
-  theme_resp +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "bottom")
-
-fig_stab <- patchwork::wrap_plots(pA, pB, ncol = 1, heights = c(1, 1.4))
-ggsave(file.path(repo_dir, "figures/response_figure_4_harmony.pdf"), fig_stab, width = 10, height = 11, useDingbats = FALSE)
-ggsave(file.path(repo_dir, "figures/response_figure_4_harmony.png"), fig_stab, width = 10, height = 11, dpi = 300, bg = "white")
+fig_stab <- patchwork::wrap_plots(pA, pB_strip, pB, ncol = 1, heights = c(1.1, 0.2, 1))
+ggsave(file.path(repo_dir, "figures/response_figure_4_harmony.pdf"), fig_stab, width = 10, height = 12, useDingbats = FALSE)
+ggsave(file.path(repo_dir, "figures/response_figure_4_harmony.png"), fig_stab, width = 10, height = 12, dpi = 300, bg = "white")
 
 # defining genes per cluster from non-imputed gene scores (R3)
 # only cells present in the arrow files' gene score matrix
