@@ -33,6 +33,16 @@ canon_genes <- c("CD3D", "CD4", "CD8A", "CD8B", "CCR7", "SELL", "IL7R", "GZMB", 
                  "FCGR3A", "CD14", "LYZ", "CSF1R", "MS4A1", "CD79A", "TCL1A", "IGHD", "CD27", "JCHAIN",
                  "MZB1", "FCER1A", "CD1C", "ZBTB16", "SLC4A10", "TRDC", "FOXP3", "IL2RA")
 
+# COVID-19 arrows hold gene scores for CD8+ memory T cells only: recompute them for all cells
+covid_arrows <- getArrowFiles(project)[names(getArrowFiles(project)) %in% unique(cc$Sample[cc$cohort == "COVID-19"])]
+covid_gs_cells <- lapply(covid_arrows, function(a) tryCatch(ArchR:::.availableCells(a, subGroup = "GeneScoreMatrix"),
+                                                            error = function(e) character(0)))
+redo <- names(covid_arrows)[mapply(function(s, x) !all(rownames(cc)[cc$Sample == s] %in% x), names(covid_arrows), covid_gs_cells)]
+if (length(redo) > 0) {
+  addGeneScoreMatrix(input = covid_arrows[redo], genes = getGenes(project), blacklist = getBlacklist(project),
+                     threads = 30, force = TRUE)
+}
+
 # mean non-imputed gene score per sample and cell type (cells present in the arrow files)
 arrow_cells <- unlist(lapply(getArrowFiles(project), ArchR:::.availableCells, subGroup = "GeneScoreMatrix"))
 use_cells <- intersect(rownames(cc), arrow_cells)

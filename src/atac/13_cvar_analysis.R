@@ -340,15 +340,15 @@ arch_agree <- dplyr::full_join(
 write.csv(arch_agree, file.path(fig_dir, "motif_collection_archetype_agreement.csv"), row.names = FALSE)
 
 # paper style (Supplementary Figure 1H): classic theme, black panel border, bold strips
-theme_resp <- theme_classic(base_size = 12) +
-  theme(plot.title = element_text(face = "bold", hjust = 0, size = 16),
+theme_resp <- theme_classic(base_size = 18) +
+  theme(plot.title = element_text(face = "bold", hjust = 0, size = 22),
         strip.background = element_blank(), strip.text = element_text(face = "bold"),
         axis.text = element_text(colour = "black"), panel.border = element_rect(colour = "black", fill = NA))
 pCA <- ggplot(ct_fam, aes(x = Altius, y = `JASPAR 2020`)) +
   geom_hline(yintercept = 0, linetype = "dashed") + geom_vline(xintercept = 0, linetype = "dashed") +
-  geom_point(aes(colour = cell_type), size = 1.8, alpha = 0.8) +
+  geom_point(aes(colour = cell_type), size = 2.5, alpha = 0.8) +
   scale_colour_manual(values = cell_type_colors) +
-  annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5,
+  annotate("label", x = -Inf, y = Inf, hjust = -0.05, vjust = 1.2, size = 6, label.size = 0, fill = "white",
            label = sprintf("r = %.2f, same sign %.0f%%", fam_sum$pearson_r[2], 100 * fam_sum$sign_agreement[2])) +
   labs(title = "A", x = "Altius: cell type vs other (z)", y = "JASPAR 2020: cell type vs other (z)", colour = NULL) +
   theme_resp
@@ -356,9 +356,9 @@ fam_cols <- c(setNames(sub("#FFFF33", "#B8860B", RColorBrewer::brewer.pal(9, "Se
 pCB <- ggplot(dplyr::arrange(dplyr::mutate(fam_res, ms = ms_family(family)), ms != "other"),
               aes(x = diff_Altius, y = `diff_JASPAR 2020`)) +
   geom_hline(yintercept = 0, linetype = "dashed") + geom_vline(xintercept = 0, linetype = "dashed") +
-  geom_point(aes(colour = ms), size = 1.5, alpha = 0.8) +
+  geom_point(aes(colour = ms), size = 2.2, alpha = 0.8) +
   scale_colour_manual(values = fam_cols) +
-  annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5,
+  annotate("label", x = -Inf, y = Inf, hjust = -0.05, vjust = 1.2, size = 6, label.size = 0, fill = "white",
            label = sprintf("r = %.2f, same sign %.0f%%", fam_sum$pearson_r[1], 100 * fam_sum$sign_agreement[1])) +
   labs(title = "B", x = "Altius: exposure effect (z)", y = "JASPAR 2020: exposure effect (z)", colour = NULL) +
   theme_resp
@@ -368,25 +368,16 @@ pCD <- arch_agree %>%
   ggplot(aes(x = celltype_same_sign, y = exposure_same_sign, colour = manuscript_family)) +
   geom_point(aes(size = n_jaspar_motifs), alpha = 0.8) +
   ggrepel::geom_text_repel(data = function(x) dplyr::filter(x, manuscript_family != "other"),
-                           aes(label = family), size = 3, max.overlaps = 30, show.legend = FALSE) +
+                           aes(label = family), size = 5.5, max.overlaps = Inf, box.padding = 0.6,
+                           min.segment.length = 0, seed = 12, show.legend = FALSE) +
   scale_colour_manual(values = fam_cols) +
   scale_x_continuous(labels = scales::percent) + scale_y_continuous(labels = scales::percent) +
   labs(title = "C", x = "Same sign, cell-type signatures", y = "Same sign, exposure effects",
        colour = NULL, size = "JASPAR motifs") +
   theme_resp
-pCC <- fam_res %>%
-  dplyr::filter(cell_type %in% c("Mono_CD14", "T_mem_CD8"), !is.na(direction), ms_family(family) != "other") %>%
-  ggplot(aes(x = comparison, y = family, fill = direction)) +
-  geom_tile(colour = "white") +
-  geom_text(aes(label = ifelse(sig_altius | sig_jaspar, "*", "")), size = 4) +
-  facet_grid(. ~ cell_type, scales = "free_x", space = "free_x") +
-  scale_fill_manual(values = c("Same direction" = "#4393c3", "Opposite direction" = "#f4a582"), name = NULL) +
-  labs(title = "D", x = NULL, y = NULL) +
-  theme_resp +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "bottom")
-fig_coll <- patchwork::wrap_plots(patchwork::wrap_plots(pCA, pCB, pCD, ncol = 3), pCC, ncol = 1, heights = c(1, 1.3))
-ggsave(file.path(fig_dir, "response_figure_8_motif_collections.pdf"), fig_coll, width = 20, height = 14, useDingbats = FALSE)
-ggsave(file.path(fig_dir, "response_figure_8_motif_collections.png"), fig_coll, width = 20, height = 14, dpi = 300, bg = "white")
+fig_coll <- patchwork::wrap_plots(patchwork::wrap_plots(pCA, pCB, ncol = 2), pCD, ncol = 1, heights = c(1, 1.1))
+ggsave(file.path(fig_dir, "response_figure_8_motif_collections.pdf"), fig_coll, width = 16, height = 15, useDingbats = FALSE)
+ggsave(file.path(fig_dir, "response_figure_8_motif_collections.png"), fig_coll, width = 16, height = 15, dpi = 600, bg = "white")
 
 # -------------------------------------------------------------------
 # 5. Global PCA Plot

@@ -77,6 +77,7 @@ sex_lda_csv   <- file.path(fig_dir, "sex_lda_classifier_metrics.csv")
 annot_conf_csv <- file.path(fig_dir, "annotation_confidence_per_sample.csv")
 tex_markers_csv <- file.path(fig_dir, "tex_cluster_markers_FDR0.05_LFC0.25.csv")
 tex_peaks_csv  <- file.path(fig_dir, "tex_diff_peaks_FDR0.1_LFC1.csv")
+tex_sig_csv    <- file.path(fig_dir, "tex_exhaustion_signature.csv")
 cl_markers_csv <- file.path(fig_dir, "main_cluster_markers_nonimputed.csv")
 c19_motif_csv  <- file.path(fig_dir, "c19_mono_severe_vs_control_motif_stats.csv")
 xmod_csv       <- file.path(fig_dir, "crossmodal_tcell_concordance.csv")
@@ -129,7 +130,11 @@ final_layout <- tibble::tribble(
   "Table S9",    paste(
     "Differential gene activity (non-imputed gene scores) of each CD8+ memory T-cell",
     "subcluster in the HIV cohort against the other subclusters (Wilcoxon test with TSS",
-    "enrichment and fragment-count matched background; FDR <= 0.05, log2FC >= 0.25)"),
+    "enrichment and fragment-count matched background; FDR <= 0.05, log2FC >= 0.25);",
+    "the columns to the right give the exhaustion signature score (mean z-scored gene",
+    "score of PDCD1, HAVCR2, TIGIT, LAG3, CTLA4, TOX, ENTPD1 and CXCL13) per subcluster",
+    "against the other subclusters (two-sided Wilcoxon, Bonferroni) and the number of",
+    "subjects with a higher mean score"),
   "Table S10",   paste(
     "Differentially accessible cCREs in exhausted (C1, C2) versus other CD8+ memory T cells",
     "in the HIV cohort (Wilcoxon test with matched background; FDR <= 0.1, |log2FC| >= 1)"),
@@ -189,7 +194,7 @@ final_layout <- tibble::tribble(
     "embedding) agrees with the final annotation, and the median label-transfer score"),
   "Table S24",   paste(
     "Per-motif TF activity statistics behind the footprint figures. Memory minus naive",
-    "in CD4+ and CD8+ T cells (Figure 4D, Supplementary Figure 8): z-score difference and",
+    "in CD4+ and CD8+ T cells (Figure 4D, Supplementary Figure 9): z-score difference and",
     "P values from the two-sided parametric tests of chromVAR differentialDeviations and its",
     "methylTFR adaptation, BH-adjusted. Severe COVID-19 minus control in CD14+ monocytes",
     "(Figure 5D): z-score difference and two-sided Wilcoxon rank-sum P values, BH-adjusted"),
@@ -215,6 +220,17 @@ final_layout <- tibble::tribble(
     "archetype for cell-type signatures and exposure effects (same sign, Pearson r, number of",
     "tests with BH-adjusted P < 0.05). Right: z-score difference and adjusted P value per",
     "archetype, comparison and cell type in each collection")
+)
+
+# final numbering = order of first citation in the manuscript, related tables kept together
+table_renumber <- c(
+  "Table S1" = "Table S1",   "Table S2" = "Table S2",   "Table S3" = "Table S3",   "Table S23" = "Table S4",
+  "Table S27" = "Table S5",  "Table S4" = "Table S6",   "Table S5" = "Table S7",   "Table S28" = "Table S8",
+  "Table S6" = "Table S9",   "Table S7" = "Table S10",  "Table S8" = "Table S11",  "Table S9" = "Table S12",
+  "Table S22" = "Table S13", "Table S10" = "Table S14", "Table S26" = "Table S15", "Table S11" = "Table S16",
+  "Table S12" = "Table S17", "Table S13" = "Table S18", "Table S14" = "Table S19", "Table S15" = "Table S20",
+  "Table S16" = "Table S21", "Table S17" = "Table S22", "Table S18" = "Table S23", "Table S25" = "Table S24",
+  "Table S19" = "Table S25", "Table S24" = "Table S26", "Table S20" = "Table S27", "Table S21" = "Table S28"
 )
 
 # lookup: final sheet name -> sheet name in supp_in (unlisted sheets written fresh)
@@ -565,6 +581,10 @@ if (!(all(names(new_content) %in% names(wb)) &&
                       headerStyle = hdr)
   openxlsx::setColWidths(wb, "Table S22", cols = ncol(milo_supp) + 2:4, widths = c(22, 24, 28))
 
+  # S9: exhaustion signature per subcluster, two columns right of the marker table
+  openxlsx::writeData(wb, "Table S9", read.csv(tex_sig_csv, stringsAsFactors = FALSE),
+                      startCol = ncol(new_content[["Table S9"]]) + 2, headerStyle = hdr)
+
   # S3: defining genes per cluster, two columns right of the Jaccard table
   openxlsx::writeData(wb, "Table S3", read.csv(cl_markers_csv, stringsAsFactors = FALSE),
                       startCol = ncol(jacc_supp) + 2, headerStyle = hdr)
@@ -597,6 +617,13 @@ if (!(all(names(new_content) %in% names(wb)) &&
   s1$Sex[op]       <- op_meta$Sex
   s1$record_id[op] <- op_meta$subject
   openxlsx::writeData(wb, "Table S1", s1, headerStyle = hdr)
+
+  ## ---- 4b. Renumber to the final order ----------------------------------------
+  ren <- table_renumber[names(table_renumber) %in% names(wb) & names(table_renumber) != table_renumber]
+  for (nm in names(ren)) openxlsx::renameWorksheet(wb, nm, paste0("__tmp__", nm))
+  for (nm in names(ren)) openxlsx::renameWorksheet(wb, paste0("__tmp__", nm), ren[[nm]])
+  final_layout$new <- unname(table_renumber[final_layout$new])
+  final_layout <- final_layout[order(as.integer(sub("Table S", "", final_layout$new))), ]
 
   ## ---- 5. Order the sheets to match final_layout ----------------------------
   # one sheet per final_layout row, so the order is the layout order
