@@ -234,6 +234,20 @@ write.csv(subj_prop_wide,
           file = paste0(fig_dir, "tex_proportion_per_subject.csv"),
           row.names = FALSE)
 
+# Per-subject, per-timepoint proportion of each cluster
+clust_prop_wide <- df %>%
+  dplyr::count(Subject, TimePoint, Clusters) %>%
+  tidyr::complete(Subject, TimePoint, Clusters, fill = list(n = 0)) %>%
+  dplyr::group_by(Subject, TimePoint) %>%
+  dplyr::mutate(prop = n / sum(n)) %>%
+  dplyr::ungroup() %>%
+  dplyr::select(Clusters, Subject, TimePoint, prop) %>%
+  tidyr::pivot_wider(names_from = TimePoint, values_from = prop)
+
+write.csv(clust_prop_wide,
+          file = paste0(fig_dir, "tex_proportion_per_cluster_subject.csv"),
+          row.names = FALSE)
+
 # paired subject-level tests across stages (N = 4): Wilcoxon signed-rank and paired t-test
 run_subject_level_paired <- function(wide, g1, g2) {
   x <- wide[[g1]]

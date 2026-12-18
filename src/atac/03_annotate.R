@@ -138,7 +138,7 @@ ggsave(umap, file = paste0(fig_dir, "umap_annotated.pdf"), width = 7, height = 7
 
 
 # plot cell-type proportion plot
-cell <- as.data.frame(project@cellColData) %>%
+cell <- as.data.frame(fix_hiv_labels_project(project)@cellColData) %>%
   dplyr::filter(!sample_exposure_group %in% c("BA_na", "BA_vac"))
 cell <- table(cell$ClusterCellTypes, cell$sample_exposure_group)
 cell <- as.matrix(cell)
