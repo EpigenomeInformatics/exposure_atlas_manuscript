@@ -3,7 +3,7 @@
 #####################################################################
 # 10_tcells_v2.R
 # Created on 18-12-2026 by Irem B. Gunduz
-# Tex sections of 10_tcells.R with Tex = C2, C3 (clusters passing the exhaustion signature)
+# Tex sections of 10_tcells.R with Tex = C1, C2, C3 (clusters above C4-C6 on the exhaustion signature)
 #####################################################################
 
 ## Load Libraries
@@ -23,7 +23,7 @@ outputDir <- "/icbb/projects/igunduz/archr_projects/icbb/projects/igunduz/archr_
 # cached project from 10_tcells.R (peak set, motif annotations); not rebuilt or saved here
 project <- readRDS(file.path(outputDir, "hiv_tcell_project.rds"))
 
-tex_clusters <- c("C2", "C3")
+tex_clusters <- c("C1", "C2", "C3")
 
 sample_files <- c(
   "hiv6_fragments.tsv.gz", "hiv12_fragments.tsv.gz", "hiv9_fragments.tsv.gz",
@@ -225,7 +225,7 @@ plot <- plotBrowserTrack(
   upstream = 75000,
   downstream = 75000,
   groupBy = "TexClusters",
-  pal = c("C1" = "#B22222", "C4" = "#8E44AD", "C5" = "#E67E22", "C6" = "#F1C40F", "Tex" = "#27AE60")
+  pal = c("C4" = "#8E44AD", "C5" = "#E67E22", "C6" = "#F1C40F", "Tex" = "#27AE60")
 )
 
 plotPDF(

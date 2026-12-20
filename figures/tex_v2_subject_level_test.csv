@@ -1,4 +1,4 @@
 "Comparison","n_subjects","mean_diff","Wilcoxon_P","Paired_t_P"
-"pre vs acute",4,0.2701,0.125,0.143
-"acute vs chronic",4,-0.0477,0.375,0.295
-"pre vs chronic",4,0.2224,0.125,0.172
+"pre vs acute",4,0.354,0.125,0.0419
+"acute vs chronic",4,-0.034,0.625,0.249
+"pre vs chronic",4,0.3201,0.125,0.0476

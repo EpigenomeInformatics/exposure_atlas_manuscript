@@ -2,7 +2,7 @@
 
 #####################################################################
 # 10_5_supp_figure_4_v2.R
-# Supplementary analyses and Supplementary Figure 4 with Tex = C2, C3:
+# Supplementary analyses, Supplementary Figure 4 and Figure 2 with Tex = C1, C2, C3:
 # chromVAR Tex vs other volcano, leave-one-donor-out check, CD8+ lineage identity,
 # donor composition and TF activity
 #
@@ -10,7 +10,8 @@
 #      figures/hiv_cluster_donor_composition.csv                      (10_tcells.R)
 # out: figures/tex_v2_chromvar_volcano_{Motif,altius}.csv
 #      figures/tex_v2_leave_one_donor_out_{summary,dar_recovery,motifs}.csv, tex_v2_leave_one_donor_out_panel.pdf
-#      figures/supplementary_figure_4_tex_v2.pdf / .png
+#      figures/supplementary_figure_4_tex_v2.pdf / .png, figure_2_tex_v2.pdf / .png
+#      figures/figure_2_supp_4_tex_v2.pdf (Figure 2 and Supplementary Figure 4, one page each)
 #####################################################################
 set.seed(12)
 suppressPackageStartupMessages({
@@ -19,6 +20,8 @@ suppressPackageStartupMessages({
   library(ggplot2)
   library(ggrepel)
   library(patchwork)
+  library(chromVARmotifs)
+  library(BSgenome.Hsapiens.UCSC.hg38)
 })
 source("/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript/utils/archr_utils.R")
 addArchRThreads(threads = 30)
@@ -27,7 +30,7 @@ repo_dir  <- "/scratch/icbb/igunduz/irem_github/exposure_atlas_manuscript"
 fig_dir   <- file.path(repo_dir, "figures")
 outputDir <- "/icbb/projects/igunduz/archr_projects/icbb/projects/igunduz/archr_project_011023/"
 
-tex_clusters   <- c("C2", "C3")
+tex_clusters   <- c("C1", "C2", "C3")
 cluster_levels <- paste0("C", 1:6)
 tcell_types    <- c("T_naive", "T_mem_CD4", "T_mem_CD8", "T_mait")
 lineage_genes  <- c("CD8A", "CD8B", "CD4", "CTLA4", "HAVCR2")
@@ -38,6 +41,8 @@ sample_to_subject <- c(
   "hiv2_fragments.tsv.gz" = "sub3", "hiv7_fragments.tsv.gz" = "sub3", "hiv3_fragments.tsv.gz" = "sub3",
   "hiv11_fragments.tsv.gz" = "sub4", "hiv10_fragments.tsv.gz" = "sub4", "hiv5_fragments.tsv.gz" = "sub4"
 )
+sample_to_timepoint <- setNames(rep(c("pre", "acute", "chronic"), 4), names(sample_to_subject))
+stage_levels <- c("pre", "acute", "chronic")
 cluster_palette <- c("C1" = "#B22222", "C2" = "#2C3E50", "C3" = "#27AE60",
                      "C4" = "#8E44AD", "C5" = "#E67E22", "C6" = "#F1C40F")
 tcell_palette   <- c("T_naive" = "#C7E9B4", "T_mem_CD4" = "#4292c6", "T_mem_CD8" = "#0074cc", "T_mait" = "#41B6C4")
@@ -50,6 +55,12 @@ theme_paper <- theme_classic(base_size = 8) +
   theme(strip.background = element_blank(), strip.text = element_text(face = "bold"),
         axis.text = element_text(colour = "black"), panel.border = element_rect(colour = "black", fill = NA),
         legend.key.size = unit(3, "mm"))
+# transparent backgrounds so the pages paste into Illustrator without white boxes
+theme_clear <- theme(plot.background = element_rect(fill = "transparent", colour = NA),
+                     panel.background = element_rect(fill = "transparent", colour = NA),
+                     legend.background = element_rect(fill = "transparent", colour = NA),
+                     legend.box.background = element_rect(fill = "transparent", colour = NA),
+                     legend.key = element_rect(fill = "transparent", colour = NA))
 theme_umap <- theme_void(base_size = 7) +
   theme(aspect.ratio = 1, plot.title = element_text(hjust = 0.5, face = "bold", size = 7),
         legend.position = "bottom", legend.title = element_blank(), legend.text = element_text(size = 5),
@@ -232,7 +243,7 @@ pB <- ggplot(hiv_df, aes(x = Group, y = Activity, fill = Group)) +
 if (length(project@imputeWeights) == 0) project <- addImputeWeights(project)
 umap_grid <- function(matrix_name, names, titles, quant_cut) {
   p <- plotEmbedding(ArchRProj = project, colorBy = matrix_name, name = names, embedding = "UMAP_HIV",
-                     imputeWeights = getImputeWeights(project), quantCut = quant_cut, size = 0.15)
+                     imputeWeights = getImputeWeights(project), quantCut = quant_cut, size = 0.15, rastr = TRUE)
   if (inherits(p, "ggplot")) p <- list(p)
   p <- lapply(seq_along(p), function(i) p[[i]] + labs(title = titles[i], x = NULL, y = NULL) + theme_umap)
   patchwork::wrap_elements(full = patchwork::wrap_plots(p, ncol = 2))
@@ -277,7 +288,7 @@ pF <- ggplot(vol, aes(x = zdiff, y = mlog10padj, colour = group)) +
   annotate("segment", x = -1.9, xend = 1.9, y = 55, yend = 55, linewidth = 0.3,
            arrow = arrow(ends = "both", length = unit(1.5, "mm"))) +
   annotate("text", x = -1.9, y = 58, label = "Other CD8+", hjust = 0, size = 2.5, colour = "#3C6EB4") +
-  annotate("text", x = 1.9, y = 58, label = "Tex (C2, C3)", hjust = 1, size = 2.5, colour = tex_col) +
+  annotate("text", x = 1.9, y = 58, label = "Tex (C1-C3)", hjust = 1, size = 2.5, colour = tex_col) +
   scale_colour_manual(values = c("Tex" = tex_col, "NO" = "grey75", "Other" = "#3C6EB4"), guide = "none") +
   scale_x_continuous(breaks = seq(-2, 2, by = 0.5)) +
   coord_cartesian(xlim = c(-2, 2), ylim = c(0, 60)) +
@@ -287,6 +298,12 @@ pF <- ggplot(vol, aes(x = zdiff, y = mlog10padj, colour = group)) +
 # A: the same genes across the atlas T-cell types (T_mix excluded); loaded last, the full project is large
 echo_full <- loadArchRProjectForce(outputDir)
 cd_all <- as.data.frame(getCellColData(echo_full, select = "ClusterCellTypes"))
+cd4_share <- data.frame(Sample = sub("#.*", "", rownames(cd_all)), CellType = cd_all$ClusterCellTypes) %>%
+  dplyr::filter(Sample %in% names(sample_to_subject)) %>%
+  dplyr::group_by(Sample) %>%
+  dplyr::summarise(value = mean(CellType == "T_mem_CD4"), .groups = "drop") %>%
+  dplyr::mutate(Subject = unname(sample_to_subject[Sample]),
+                TimePoint = factor(unname(sample_to_timepoint[Sample]), levels = stage_levels))
 tproj <- ArchR::subsetCells(echo_full, cellNames = rownames(cd_all)[cd_all$ClusterCellTypes %in% tcell_types])
 gsm_t <- getMatrixFromProject(tproj, useMatrix = "GeneScoreMatrix")
 tcell_df <- gene_long(gsm_t, lineage_genes, as.character(tproj$ClusterCellTypes)[match(colnames(gsm_t), tproj$cellNames)],
@@ -313,6 +330,187 @@ pA <- ggplot(mapping = aes(x = Group, y = Activity)) +
 
 fig <- patchwork::wrap_plots(A = pA, B = pB, C = pC, D = pD, E = pE, F = pF,
                              design = "AA\nBB\nCD\nEF", heights = c(2, 2, 4.2, 2.8)) +
-  patchwork::plot_annotation(tag_levels = "A") & theme(plot.tag = element_text(face = "bold", size = 14))
-ggsave(file.path(fig_dir, "supplementary_figure_4_tex_v2.pdf"), fig, width = 8.5, height = 11, useDingbats = FALSE)
-ggsave(file.path(fig_dir, "supplementary_figure_4_tex_v2.png"), fig, width = 8.5, height = 11, dpi = 300, bg = "white")
+  patchwork::plot_annotation(tag_levels = "A", theme = theme_clear) &
+  theme(plot.tag = element_text(face = "bold", size = 14)) & theme_clear
+ggsave(file.path(fig_dir, "supplementary_figure_4_tex_v2.pdf"), fig, width = 8.5, height = 11, useDingbats = FALSE, bg = "transparent")
+ggsave(file.path(fig_dir, "supplementary_figure_4_tex_v2.png"), fig, width = 8.5, height = 11, dpi = 300, bg = "transparent")
+
+#####################################################################
+# Figure 2
+#####################################################################
+stage_lab <- c(pre = "Pre", acute = "Acute", chronic = "Chronic")
+time_palette <- c("acute" = "#E31A1C", "chronic" = "#33A02C", "pre" = "#1F78B4")
+
+# A: HIV CD8+ memory T cells coloured by subject, cluster and time point, with arrows to the Tex clusters
+umap_df <- getEmbedding(project, embedding = "UMAP_HIV", returnDF = TRUE)
+colnames(umap_df) <- c("UMAP1", "UMAP2")
+umap_df$Subject   <- unname(sample_to_subject[sub("#.*", "", rownames(umap_df))])
+umap_df$Cluster   <- as.character(project$ClustersHIV)[match(rownames(umap_df), project$cellNames)]
+umap_df$TimePoint <- factor(unname(sample_to_timepoint[sub("#.*", "", rownames(umap_df))]), levels = stage_levels)
+umap_df <- umap_df[sample(nrow(umap_df)), ]
+
+x_span <- diff(range(umap_df$UMAP1))
+tex_arrows <- umap_df %>% dplyr::filter(Cluster %in% tex_clusters) %>% dplyr::group_by(Cluster) %>%
+  dplyr::summarise(y = median(UMAP2), x1 = quantile(UMAP1, 0.1), .groups = "drop") %>%
+  dplyr::mutate(x0 = x1 - 0.22 * x_span)
+
+theme_fig2_umap <- theme_void(base_size = 8) +
+  theme(aspect.ratio = 1, plot.title = element_text(hjust = 0.5, size = 9),
+        legend.position = "bottom", legend.text = element_text(size = 7), legend.key.size = unit(2.5, "mm"))
+umap_by <- function(col, pal, title, legend_title, labels = waiver()) {
+  ggplot(umap_df, aes(UMAP1, UMAP2, colour = .data[[col]])) +
+    ggrastr::rasterise(geom_point(size = 0.2, stroke = 0), dpi = 300) +
+    scale_colour_manual(values = pal, labels = labels, name = legend_title) +
+    guides(colour = guide_legend(title.position = "top", title.hjust = 0.5, nrow = 2, byrow = TRUE,
+                                 override.aes = list(size = 2))) +
+    labs(title = title) + theme_fig2_umap
+}
+pA2 <- patchwork::wrap_elements(full = patchwork::wrap_plots(
+  umap_by("Subject", subject_palette, "Colored by Subjects", "Subjects", subject_label),
+  umap_by("Cluster", cluster_palette, "Colored by Clusters", "Clusters") +
+    geom_segment(data = tex_arrows, aes(x = x0, xend = x1, y = y, yend = y), inherit.aes = FALSE,
+                 colour = cluster_palette[tex_arrows$Cluster], linewidth = 0.4, arrow = arrow(length = unit(1.2, "mm"))) +
+    geom_text(data = tex_arrows, aes(x = x0, y = y), label = "Tex", inherit.aes = FALSE, hjust = 1.1,
+              colour = cluster_palette[tex_arrows$Cluster], fontface = "bold", size = 3) +
+    scale_x_continuous(expand = expansion(mult = c(0.3, 0.02))) + coord_cartesian(clip = "off"),
+  umap_by("TimePoint", time_palette, "Colored by Exposure", "Time Point"), ncol = 3))
+
+# B: imputed gene activity of CTLA4 and HAVCR2
+pB2 <- umap_grid("GeneScoreMatrix", c("CTLA4", "HAVCR2"), c("CTLA4", "HAVCR2"), c(0.01, 0.95))
+
+# C: cluster marker genes from gene activity, genes as rows and clusters as columns
+markersGS <- getMarkerFeatures(ArchRProj = project, useMatrix = "GeneScoreMatrix", groupBy = "ClustersHIV",
+                               bias = c("TSSEnrichment", "log10(nFrags)"), testMethod = "wilcoxon")
+heat_genes <- c("TIGIT", "NCAM1", "CTLA4", "ROBO1", "HAVCR2", "ROBO2")
+heat_mat <- markerHeatmap(seMarker = markersGS, cutOff = "FDR <= 1 & Log2FC >= 0.25", labelMarkers = heat_genes,
+                          transpose = FALSE, returnMatrix = TRUE)
+if (!all(colnames(heat_mat) %in% cluster_levels)) heat_mat <- t(heat_mat)
+heat_mat <- heat_mat[, cluster_levels]
+heat_mat <- heat_mat[order(max.col(heat_mat, ties.method = "first"), -apply(heat_mat, 1, max)), ]
+heat_rows <- match(heat_genes, sub("^.*:", "", rownames(heat_mat)))
+heat_keep <- !is.na(heat_rows)
+hm <- ComplexHeatmap::Heatmap(
+  heat_mat, name = "z", use_raster = TRUE,
+  col = circlize::colorRamp2(seq(-2, 2, length.out = 9), paletteContinuous(set = "blueYellow", n = 9)),
+  cluster_rows = FALSE, cluster_columns = FALSE, show_row_names = FALSE,
+  column_names_rot = 0, column_names_centered = TRUE, column_names_gp = grid::gpar(fontsize = 7),
+  top_annotation = ComplexHeatmap::HeatmapAnnotation(
+    Tex = ComplexHeatmap::anno_text(ifelse(cluster_levels %in% tex_clusters, "Tex", ""), rot = 0, just = "center",
+                                    location = 0.5, gp = grid::gpar(col = tex_col, fontsize = 7, fontface = "bold")),
+    Cluster = ComplexHeatmap::anno_simple(cluster_levels, col = cluster_palette, height = unit(2.5, "mm")),
+    show_annotation_name = FALSE, show_legend = FALSE),
+  right_annotation = ComplexHeatmap::rowAnnotation(genes = ComplexHeatmap::anno_mark(
+    at = heat_rows[heat_keep], labels = heat_genes[heat_keep], link_width = unit(2, "mm"),
+    labels_gp = grid::gpar(fontsize = 6, col = ifelse(heat_genes[heat_keep] %in% c("CTLA4", "HAVCR2"), tex_col, "black")))),
+  heatmap_legend_param = list(title = paste0("Column Z-Scores\n", nrow(heat_mat), " features\nGene Score Matrix"),
+                              direction = "horizontal", title_position = "topcenter", at = c(-2, 2),
+                              legend_width = unit(15, "mm"), title_gp = grid::gpar(fontsize = 7),
+                              labels_gp = grid::gpar(fontsize = 6)))
+pC2 <- patchwork::wrap_elements(full = grid::grid.grabExpr(ComplexHeatmap::draw(hm, heatmap_legend_side = "bottom")))
+
+# D: CD4+ memory T-cell share of all cells and Tex share of HIV CD8+ memory T cells, relative to pre-infection
+tex_share <- umap_df %>% dplyr::group_by(Subject, TimePoint) %>%
+  dplyr::summarise(value = mean(Cluster %in% tex_clusters), .groups = "drop")
+rel_to_pre <- function(d) d %>% dplyr::group_by(Subject) %>%
+  dplyr::mutate(rel = value / value[TimePoint == "pre"]) %>% dplyr::ungroup()
+theme_line <- theme_classic(base_size = 8) + theme(axis.text = element_text(colour = "black"), legend.position = "none")
+line_plot <- function(d, y, ylab) {
+  ggplot(d, aes(TimePoint, .data[[y]], colour = Subject, group = Subject)) +
+    geom_line(linewidth = 0.7) +
+    scale_x_discrete(labels = stage_lab, expand = expansion(add = 0.2)) +
+    scale_colour_manual(values = subject_palette, labels = subject_label, name = NULL) +
+    labs(x = NULL, y = ylab) + theme_line
+}
+pD2 <- patchwork::wrap_elements(full =
+  line_plot(rel_to_pre(cd4_share), "rel", "CD4+ T cell proportions\n(time point / pre)") /
+  line_plot(rel_to_pre(tex_share), "rel", "Exhausted CD8+ T cell\nproportions (time point / pre)"))
+
+# E: viral load per subject
+viral <- data.frame(Subject = rep(c("sub1", "sub2", "sub3", "sub4"), each = 3),
+                    TimePoint = factor(rep(stage_levels, 4), levels = stage_levels),
+                    load = c(0, 1866453, 794, 0, 852580, 110691, 40, 415480, 244551, 40, 27250, 12341))
+pE2 <- line_plot(viral, "load", "Viral load\n(copies/mL)") +
+  scale_y_continuous(breaks = c(0, 5e5, 10e5, 15e5),
+                     labels = c(expression(0), expression(5 %*% 10^5), expression(10 %*% 10^5), expression(15 %*% 10^5))) +
+  guides(colour = guide_legend(ncol = 2)) +
+  theme(legend.position = "bottom", legend.key.width = unit(5, "mm"))
+
+# F: differential peaks, Tex vs other CD8+ memory clusters
+markerTest <- getMarkerFeatures(ArchRProj = project, useMatrix = "PeakMatrix", groupBy = "Status",
+                                testMethod = "wilcoxon", bias = c("TSSEnrichment", "log10(nFrags)"),
+                                useGroups = "Tex", bgdGroups = "Other")
+vol_levels <- c("Not-Differential", "Hyper-accessible in Tex", "Hypo-accessible in Tex")
+vdf <- data.frame(fc = SummarizedExperiment::assays(markerTest)$Log2FC[, 1],
+                  fdr = SummarizedExperiment::assays(markerTest)$FDR[, 1]) %>%
+  dplyr::filter(is.finite(fc), !is.na(fdr)) %>%
+  dplyr::mutate(mlog = -log10(pmax(fdr, 1e-300)),
+                cls = factor(dplyr::case_when(fdr <= 0.1 & fc >= 1 ~ vol_levels[2],
+                                              fdr <= 0.1 & fc <= -1 ~ vol_levels[3],
+                                              TRUE ~ vol_levels[1]), levels = vol_levels)) %>%
+  dplyr::arrange(cls)
+n_up <- sum(vdf$cls == vol_levels[2]); n_dn <- sum(vdf$cls == vol_levels[3])
+pF2 <- ggplot(vdf, aes(fc, mlog, colour = cls)) +
+  ggrastr::rasterise(geom_point(size = 0.3, stroke = 0), dpi = 300) +
+  geom_vline(xintercept = 0, linetype = "dashed", linewidth = 0.4) +
+  scale_colour_manual(values = setNames(c("grey80", "#E31A1C", "#1F78B4"), vol_levels), name = NULL) +
+  guides(colour = guide_legend(override.aes = list(size = 2))) +
+  labs(title = sprintf("Number of features = %d\nNumber Up-Regulated = %d (%.2f Percent)\nNumber Down-Regulated = %d (%.2f Percent)",
+                       nrow(vdf), n_up, 100 * n_up / nrow(vdf), n_dn, 100 * n_dn / nrow(vdf)),
+       x = expression(log[2] * "(Fold-Change)"), y = expression(-log[10] * "(P-adj)")) +
+  theme_paper +
+  theme(legend.position = c(0.75, 0.88), legend.background = element_blank(), legend.text = element_text(size = 5.5),
+        plot.title = element_text(size = 7, face = "plain"))
+
+# G: motif enrichment in peaks gained and lost in Tex, top TFs and the top FOXP motif labelled
+motif_rank <- function(cut, key_lab, key_col) {
+  me <- peakAnnoEnrichment(seMarker = markerTest, ArchRProj = project, peakAnnotation = "Motif", cutOff = cut)
+  d <- data.frame(TF = sub("_[0-9]+$", "", rownames(me)), mlog10Padj = SummarizedExperiment::assay(me)[, 1]) %>%
+    dplyr::arrange(dplyr::desc(mlog10Padj)) %>% dplyr::mutate(rank = dplyr::row_number())
+  lab <- d[unique(c(1:6, which(grepl("^FOXP", d$TF))[1])), ]
+  ggplot(d, aes(rank, mlog10Padj, colour = mlog10Padj)) +
+    geom_point(size = 0.8) +
+    ggrepel::geom_label_repel(data = lab, aes(label = TF), colour = ifelse(grepl("^FOXP", lab$TF), tex_col, "black"),
+                              size = 2, label.padding = 0.1, min.segment.length = 0, nudge_x = 120, direction = "y",
+                              hjust = 0, max.overlaps = Inf, segment.size = 0.2, seed = 12) +
+    annotate("point", x = 0.62 * max(d$rank), y = 0.97 * max(d$mlog10Padj), colour = key_col, size = 2.5) +
+    annotate("text", x = 0.65 * max(d$rank), y = 0.97 * max(d$mlog10Padj), label = key_lab, hjust = 0, size = 2) +
+    scale_colour_gradientn(colours = paletteContinuous(set = "comet"), name = "mlog10Padj",
+                           guide = guide_colourbar(title.position = "left", title.vjust = 0.8,
+                                                   barheight = unit(2.5, "mm"), barwidth = unit(25, "mm"))) +
+    labs(x = "Rank Sorted TFs Enriched", y = expression(-log[10] * "(P-adj) Motif Enrichment")) +
+    theme_paper + theme(legend.position = "bottom")
+}
+pG2 <- patchwork::wrap_elements(full = patchwork::wrap_plots(
+  motif_rank("FDR <= 0.1 & Log2FC >= 0.5", "Hyper-accessible in Tex", "#E31A1C"),
+  motif_rank("FDR <= 0.1 & Log2FC <= -0.5", "Hypo-accessible in Tex", "#1F78B4"), ncol = 2))
+
+# H: accessibility at CTLA4 and HAVCR2 with FOXP-family motif sites and differential peaks; Tex track first
+tex_track <- "C1-C3 Tex"
+foxp <- names(human_pwms_v2)[grepl("FOXP", names(human_pwms_v2), ignore.case = TRUE)]
+foxp_hits <- motifmatchr::matchMotifs(pwms = human_pwms_v2[foxp], subject = getPeakSet(project), genome = "hg38", out = "matches")
+project$TexClusters <- ifelse(project$ClustersHIV %in% tex_clusters, tex_track, as.character(project$ClustersHIV))
+tracks <- plotBrowserTrack(
+  ArchRProj = project, groupBy = "TexClusters", geneSymbol = c("CTLA4", "HAVCR2"),
+  useGroups = c(tex_track, setdiff(cluster_levels, tex_clusters)),
+  features = list(cCREs = getPeakSet(project),
+                  `FOXP motifs` = getPeakSet(project)[Matrix::rowSums(SummarizedExperiment::assay(foxp_hits)) > 0],
+                  DiffPeaks = getMarkers(markerTest, cutOff = "FDR <= 0.1 & abs(Log2FC) >= 1", returnGR = TRUE)$Tex),
+  pal = c(setNames(tex_col, tex_track), cluster_palette[setdiff(cluster_levels, tex_clusters)]),
+  sizes = c(10, 2.5, 3, 4), minCells = 50, tileSize = 500, ylim = c(0.001, 0.999), upstream = 75000, downstream = 75000)
+pH2 <- patchwork::wrap_elements(full = patchwork::wrap_plots(
+  patchwork::wrap_elements(full = tracks$CTLA4), patchwork::wrap_elements(full = tracks$HAVCR2), ncol = 2))
+
+# original Figure 2 grid: A over B on the left, C in the middle, D over E on the right; F and G; H across the page
+fig2_design <- c(patchwork::area(1, 1, 7, 7), patchwork::area(8, 1, 15, 7), patchwork::area(1, 8, 15, 10),
+                 patchwork::area(1, 11, 9, 14), patchwork::area(10, 11, 15, 14),
+                 patchwork::area(16, 1, 25, 5), patchwork::area(16, 6, 25, 14), patchwork::area(26, 1, 38, 14))
+fig2 <- patchwork::wrap_plots(pA2, pB2, pC2, pD2, pE2, pF2, pG2, pH2, design = fig2_design) +
+  patchwork::plot_annotation(tag_levels = "A", theme = theme_clear) &
+  theme(plot.tag = element_text(face = "bold", size = 14)) & theme_clear
+ggsave(file.path(fig_dir, "figure_2_tex_v2.pdf"), fig2, width = 8.5, height = 11, useDingbats = FALSE, bg = "transparent")
+ggsave(file.path(fig_dir, "figure_2_tex_v2.png"), fig2, width = 8.5, height = 11, dpi = 300, bg = "transparent")
+
+pdf(file.path(fig_dir, "figure_2_supp_4_tex_v2.pdf"), width = 8.5, height = 11, useDingbats = FALSE, bg = "transparent")
+print(fig2)
+print(fig)
+dev.off()

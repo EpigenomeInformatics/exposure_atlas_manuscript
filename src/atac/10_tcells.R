@@ -556,6 +556,94 @@ exh_stats <- do.call(rbind, lapply(sort(unique(exh_df$Cluster)), function(cl) {
 exh_stats$p_adj <- p.adjust(exh_stats$p_value, method = "bonferroni")
 write.csv(exh_stats, paste0(fig_dir, "tex_exhaustion_signature.csv"), row.names = FALSE)
 
+# pairwise cluster tests: exhaustion signature, inhibitory-receptor score (Blackburn 2009) and activation score
+score_sets <- list(
+  exhaustion_signature = exh_genes,
+  inhibitory_receptors = c("PDCD1", "HAVCR2", "LAG3", "CTLA4", "TIGIT", "CD244", "CD160"),
+  activation           = c("HLA-DRA", "CD38", "MKI67", "TOP2A"))
+score_mat <- sapply(score_sets, function(g) {
+  g <- intersect(g, gs_rownames)
+  colMeans(t(scale(t(as.matrix(assay(gsm)[match(g, gs_rownames), , drop = FALSE])))), na.rm = TRUE)
+})
+# human exhausted T-cell chromatin programs (Satpathy et al. 2019): intermediate and terminal motif sets
+mm <- getMatrixFromProject(project, useMatrix = "MotifMatrix")
+mm_z <- as.matrix(assays(mm)$z)[, match(cell_ids, colnames(mm))]
+mm_tf <- sub("_[0-9]+$", "", rowData(mm)$name)
+motif_sets <- list(tex_intermediate_motifs = c("NR4A1", "NR3C1", "RUNX3"),
+                   tex_terminal_motifs     = c("NFKB1", "NFKB2", "BATF", "IRF4", "NFATC1"))
+score_mat <- cbind(score_mat, sapply(motif_sets, function(tf)
+  colMeans(mm_z[mm_tf %in% tf, , drop = FALSE], na.rm = TRUE)))
+cl_pairs <- combn(paste0("C", 1:6), 2, simplify = FALSE)
+pair_stats <- do.call(rbind, lapply(colnames(score_mat), function(s) do.call(rbind, lapply(cl_pairs, function(p) {
+  x <- score_mat[clusters_by_cell == p[1], s]
+  y <- score_mat[clusters_by_cell == p[2], s]
+  d_subj <- sapply(setdiff(unique(exh_df$Subject), NA), function(sj)
+    mean(score_mat[clusters_by_cell == p[1] & exh_df$Subject %in% sj, s]) -
+      mean(score_mat[clusters_by_cell == p[2] & exh_df$Subject %in% sj, s]))
+  data.frame(score = s, cluster_1 = p[1], cluster_2 = p[2], mean_1 = mean(x), mean_2 = mean(y),
+             p_value = wilcox.test(x, y)$p.value,
+             n_subjects_1_higher = sum(d_subj > 0, na.rm = TRUE), n_subjects = sum(!is.na(d_subj)))
+}))))
+pair_stats <- pair_stats %>%
+  dplyr::group_by(score) %>%
+  dplyr::mutate(p_adj = p.adjust(p_value, method = "bonferroni")) %>%
+  dplyr::ungroup()
+write.csv(pair_stats, paste0(fig_dir, "tex_score_pairwise.csv"), row.names = FALSE)
+
+# per-gene activity by cluster, subject and time point, and C1-C3 against C4-C6 per gene
+check_genes <- intersect(unique(c(unlist(score_sets), "TOX2", "NR4A1", "NR4A2", "NR4A3", "CD69",
+                                  "TCF7", "IL7R", "CCR7", "SELL")), gs_rownames)
+check_mat <- as.matrix(assay(gsm)[match(check_genes, gs_rownames), , drop = FALSE])
+rownames(check_mat) <- check_genes
+cell_tp <- unname(sample_to_timepoint[sub("#.*", "", cell_ids)])
+mean_mat <- rbind(check_mat, t(score_mat))
+gene_means <- do.call(rbind, lapply(rownames(mean_mat), function(g)
+  data.frame(feature = g, Cluster = clusters_by_cell, Subject = exh_df$Subject, TimePoint = cell_tp,
+             activity = mean_mat[g, ]))) %>%
+  dplyr::group_by(feature, Cluster, Subject, TimePoint) %>%
+  dplyr::summarise(n_cells = dplyr::n(), mean_activity = mean(activity), .groups = "drop")
+write.csv(gene_means, paste0(fig_dir, "tex_gene_activity_cluster_subject_time.csv"), row.names = FALSE)
+ref <- clusters_by_cell %in% c("C4", "C5", "C6")
+gene_vs_ref <- do.call(rbind, lapply(check_genes, function(g) do.call(rbind, lapply(c("C1", "C2", "C3"), function(cl) {
+  x <- check_mat[g, clusters_by_cell == cl]
+  y <- check_mat[g, ref]
+  d_subj <- sapply(setdiff(unique(exh_df$Subject), NA), function(sj)
+    mean(check_mat[g, clusters_by_cell == cl & exh_df$Subject %in% sj]) -
+      mean(check_mat[g, ref & exh_df$Subject %in% sj]))
+  data.frame(gene = g, cluster = cl, mean_cluster = mean(x), mean_C4_C6 = mean(y),
+             log2_ratio = log2((mean(x) + 0.01) / (mean(y) + 0.01)), p_value = wilcox.test(x, y)$p.value,
+             n_subjects_higher = sum(d_subj > 0, na.rm = TRUE))
+}))))
+gene_vs_ref$p_adj <- p.adjust(gene_vs_ref$p_value, method = "BH")
+write.csv(gene_vs_ref, paste0(fig_dir, "tex_gene_vs_C4C6.csv"), row.names = FALSE)
+
+# Supplementary panel: each score per cluster relative to C4-C6, with subjects above C4-C6
+score_labels <- c(exhaustion_signature = "Exhaustion signature (8 genes)",
+                  inhibitory_receptors = "Inhibitory receptors (7 genes)",
+                  activation = "Activation (HLA-DRA, CD38, MKI67, TOP2A)",
+                  tex_intermediate_motifs = "Intermediate Tex motifs (NR4A1, NR3C1, RUNX3)",
+                  tex_terminal_motifs = "Terminal Tex motifs (NFKB1/2, BATF, IRF4, NFATC1)")
+panel_df <- do.call(rbind, lapply(colnames(score_mat), function(s) do.call(rbind, lapply(paste0("C", 1:6), function(cl) {
+  d_subj <- sapply(setdiff(unique(exh_df$Subject), NA), function(sj)
+    mean(score_mat[clusters_by_cell == cl & exh_df$Subject %in% sj, s]) -
+      mean(score_mat[ref & exh_df$Subject %in% sj, s]))
+  data.frame(score = s, Cluster = cl,
+             effect = (mean(score_mat[clusters_by_cell == cl, s]) - mean(score_mat[ref, s])) / sd(score_mat[, s]),
+             n_higher = sum(d_subj > 0, na.rm = TRUE), n_subj = sum(!is.na(d_subj)))
+}))))
+write.csv(panel_df, paste0(fig_dir, "tex_programs_vs_C4C6.csv"), row.names = FALSE)
+p_programs <- ggplot(panel_df, aes(x = factor(Cluster, levels = paste0("C", 1:6)),
+                                   y = factor(score_labels[score], levels = rev(score_labels)), fill = effect)) +
+  geom_tile(colour = "white") +
+  geom_text(aes(label = paste0(n_higher, "/", n_subj)), size = 2.5) +
+  scale_fill_gradient2(low = "#3b6ea5", mid = "white", high = "#B22222", midpoint = 0,
+                       name = "Difference from\nC4-C6 (SD units)") +
+  labs(x = "HIV CD8+ memory T-cell cluster (C1, C2 = Tex)", y = NULL) +
+  theme_classic(base_size = 8) +
+  theme(axis.text.x = element_text(colour = ifelse(paste0("C", 1:6) %in% c("C1", "C2"), "#B22222", "black")))
+saveRDS(p_programs, paste0(fig_dir, "tex_programs_panel.rds"))
+ggsave(paste0(fig_dir, "tex_programs_panel.pdf"), p_programs, width = 5, height = 2.2, useDingbats = FALSE)
+
 theme_resp <- theme_classic(base_size = 11) +
   theme(panel.grid.major = element_line(colour = "grey85", linewidth = 0.3),
         plot.title = element_text(face = "bold", hjust = 0, size = 13))
