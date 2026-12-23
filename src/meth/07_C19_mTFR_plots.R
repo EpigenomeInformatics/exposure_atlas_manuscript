@@ -21,11 +21,11 @@ suppressPackageStartupMessages({
 set.seed(42)
 
 # --- Configuration & Directories ---
-mtfr_dir <- "/icbb/projects/igunduz/Figure_5_040425/covid_mtfr_070425/jaspar2020_distal/"
+mtfr_dir <- "/icbb/projects/igunduz/methylTFR_081124/covid_mtfr_relabelled_221226/jaspar2020_distal/"
 motifset <- "jaspar2020"
 id <- "C19_mono2_vs_sev_090425"
 condition <- c("C19_ctrl", "C19_sev")
-plot_dir <- "/icbb/projects/igunduz/exposure_atlas_manuscript/src/meth_processing/Fig_5_sub_080425/plots/"
+plot_dir <- "/icbb/projects/igunduz/exposure_atlas_manuscript/src/meth_processing/Fig_5_sub_relabelled_221226/plots/"
 ds_dir <- "/icbb/projects/igunduz/DARPA_analysis/chracchr_run_011023/ChrAccRuns_covid_2023-10-02/Mono_CD14/data/dsATAC_filtered/"
 
 if (!dir.exists(plot_dir)) {
@@ -36,18 +36,18 @@ logger.start("Starting Analysis Pipeline")
 
 # --- Helper Functions ---
 outliers <- c(
-  "Monocyte_CoV_S_S8_D1.bedGraph.bed",
-  "Monocyte_CoV_S_S15_D7.bedGraph.bed",
-  "Monocyte_Ctrl_1_F_White_45yo.bedGraph.bed",
-  "Monocyte_Ctrl_12_F_White_32yo.bedGraph.bed",
-  "Monocyte_Ctrl_11_M_White_57yo.bedGraph.bed"
+  "Monocyte_Ctrl_1_F_White_45yo.bedGraph",
+  "Monocyte_Ctrl_12_F_White_32yo.bedGraph",
+  "Monocyte_Ctrl_11_M_White_57yo.bedGraph"
 )
 
 mono_1 <- c(
-  "Monocyte_CoV_S_S15_D1.bedGraph.bed",
-  "Monocyte_CoV_S_S11_D3.bedGraph.bed",
-  "Monocyte_CoV_S_S7_D1.bedGraph.bed",
-  "Monocyte_CoV_S_S11_D1.bedGraph.bed"
+  "Monocyte_CoV_S_S15_D1.bedGraph",
+  "Monocyte_CoV_S_S15_D7.bedGraph",
+  "Monocyte_CoV_S_S8_D1.bedGraph",
+  "Monocyte_CoV_S_S17_D7.bedGraph",
+  "Monocyte_CoV_S_S17_D14.bedGraph",
+  "Monocyte_CoV_S_S6_D1.bedGraph"
 )
 
 get_group <- function(filename) {
@@ -82,7 +82,7 @@ mtfr_devs_z <- methylTFR:::computeRowZScore(as.matrix(mtfr_devs))
 groups <- unlist(lapply(colnames(mtfr_devs_z), get_group))
 
 # Clean column names
-colnames(mtfr_devs_z) <- gsub(".bedGraph.bed", "", colnames(mtfr_devs_z))
+colnames(mtfr_devs_z) <- gsub(".bedGraph", "", colnames(mtfr_devs_z))
 colnames(mtfr_devs_z) <- gsub("Monocyte_", "", colnames(mtfr_devs_z))
 
 # --- PCA 1: All Groups ---
@@ -170,7 +170,7 @@ subset_idx <- groups %in% c("C19_ctrl", "C19_sev_mono1")
 mtfr_devs_z_sub <- mtfr_devs_z[, subset_idx]
 groups_sub <- groups[subset_idx]
 
-colnames(mtfr_devs_z_sub) <- gsub(".bedGraph.bed", "", colnames(mtfr_devs_z_sub))
+colnames(mtfr_devs_z_sub) <- gsub(".bedGraph", "", colnames(mtfr_devs_z_sub))
 colnames(mtfr_devs_z_sub) <- gsub("Monocyte_", "", colnames(mtfr_devs_z_sub))
 
 ann <- data.frame(Exposure = groups_sub)
@@ -318,8 +318,8 @@ write.csv(df_scatter[, c("Motif", "mTFR_diff", "mTFR_pval", "mTFR_padj", "cVAR_d
 
 # --- Significance Status ---
 p_cutoff <- 0.05
-mtfr_is_sig <- !is.na(df_scatter$mTFR_padj) & df_scatter$mTFR_padj < p_cutoff
-cvar_is_sig <- !is.na(df_scatter$cVAR_padj) & df_scatter$cVAR_padj < p_cutoff
+mtfr_is_sig <- !is.na(df_scatter$mTFR_pval) & df_scatter$mTFR_pval < p_cutoff
+cvar_is_sig <- !is.na(df_scatter$cVAR_pval) & df_scatter$cVAR_pval < p_cutoff
 
 df_scatter$Status <- "Not Differential"
 df_scatter$Status[mtfr_is_sig & cvar_is_sig]   <- "Differential in both"

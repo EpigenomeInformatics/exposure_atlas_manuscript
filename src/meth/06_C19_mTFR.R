@@ -25,7 +25,8 @@ cells <- data.table::fread("/icbb/projects/igunduz/DARPA/allc_sample_annot_final
 cells <- names(table(cells$cell_type))
 cells <- sort(cells)[2]
 
-shareddir <- "/icbb/projects/igunduz/methylTFR_081124/covid_mtfr_061224_c1/"
+shareddir <- "/icbb/projects/igunduz/methylTFR_081124/covid_mtfr_relabelled_221226/"
+pb_dir <- "/icbb/projects/igunduz/DARPA/data/pseudoBulks/perSample_C19mono_relabelled_131226/"
 if (!dir.exists(shareddir)) {
   dir.create(shareddir)
 }
@@ -78,14 +79,15 @@ for (motifset in motifSetList) {
   for (comp in comparasions) {
     for (cell in cells) {
       if (!file.exists(paste0(out.dir, cell, "_", comp, "_", motifset, "_deviations.RDS"))) {
-        afile <- read.table(paste0("/icbb/projects/igunduz/DARPA_analysis/bedToEPP/EPP_271023/", cell, "/sample_annotation_unique.tsv"), header = TRUE, sep = "\t", stringsAsFactors = FALSE)
-        afile <- dplyr::filter(afile, condition == comp)
-        write.table(afile, file = paste0("/icbb/projects/igunduz/DARPA_analysis/bedToEPP/EPP_271023/", cell, "/sannot_subset.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+        afile <- read.table(paste0(pb_dir, cell, "_C19_relabelled_sampleannot.tsv"), header = TRUE, sep = "\t", stringsAsFactors = FALSE)
+        afile <- dplyr::filter(afile, C19_sevall_vs_Ctrl == comp)
+        afile$bedFile <- paste0(pb_dir, afile$bedFile)
+        write.table(afile, file = paste0(shareddir, cell, "_", comp, "_sannot.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
         logger::log_info("Running methylTFR for ", comp, " in ", cell)
 
         # deviation score matrix
-        deviations <- run_methyltfr(
-          annfile = paste0("/icbb/projects/igunduz/DARPA_analysis/bedToEPP/EPP_271023/", cell, "/sannot_subset.tsv"),
+        deviations <- runMethylTFR(
+          annfile = paste0(shareddir, cell, "_", comp, "_sannot.tsv"),
           full_path = TRUE,
           threads = 30,
           sampleColName = "bedFile",
@@ -93,7 +95,7 @@ for (motifset in motifSetList) {
           tf_bindsites = tf_bindsites,
           gcfreqs = gcfreqs,
           gc_dist = gc_dist,
-          filetype = "EPP",
+          filetype = "bismarkcytosine",
           ignoreStrand = TRUE,
           enhancer = distal,
           cov_threshold = 1

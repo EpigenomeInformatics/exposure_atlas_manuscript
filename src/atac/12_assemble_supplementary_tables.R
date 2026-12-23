@@ -70,30 +70,35 @@ allc_csv     <- file.path(annot, "allc_sample_annot_final.csv")
 pbqc_csv     <- file.path(fig_dir, "meth_pseudobulk_qc.csv")
 pbqc_grp_csv <- file.path(fig_dir, "meth_pseudobulk_qc_by_group.csv")
 jacc_tsv     <- file.path(annot, "cluster_jaccard_matrix.tsv")
-modsev_csv   <- "/icbb/projects/igunduz/finalize_echo_050824/C19/moderate_vs_severe_DAR_summary.csv"
 milo_csv      <- file.path(fig_dir, "milo_hiv_real_results.csv")
-milo_seed_csv <- file.path(fig_dir, "milo_hiv_pseudo_seed_summary.csv")
 sex_lda_csv   <- file.path(fig_dir, "sex_lda_classifier_metrics.csv")
 annot_conf_csv <- file.path(fig_dir, "annotation_confidence_per_sample.csv")
 tex_markers_csv <- file.path(fig_dir, "tex_cluster_markers_FDR0.05_LFC0.25.csv")
-tex_peaks_csv  <- file.path(fig_dir, "tex_diff_peaks_FDR0.1_LFC1.csv")
+tex_peaks_csv  <- file.path(fig_dir, "tex_v2_diff_peaks_FDR0.1_LFC1.csv")
 tex_sig_csv    <- file.path(fig_dir, "tex_exhaustion_signature.csv")
 cl_markers_csv <- file.path(fig_dir, "main_cluster_markers_nonimputed.csv")
 c19_motif_csv  <- file.path(fig_dir, "c19_mono_severe_vs_control_motif_stats.csv")
 xmod_csv       <- file.path(fig_dir, "crossmodal_tcell_concordance.csv")
-xmod_hc_csv    <- file.path(fig_dir, "crossmodal_highconcordance_summary.csv")
-xmod_conf_csv  <- file.path(fig_dir, "crossmodal_tcell_confusion.csv")
 flu_null_csv   <- file.path(fig_dir, "l2fc_mono_cd14_c19_vs_flu_null.csv")
 marker_csv     <- file.path(fig_dir, "marker_activity_exposure_summary.csv")
-arch_csv       <- file.path(fig_dir, "motif_collection_archetype_agreement.csv")
+ct_sig_csv     <- file.path(fig_dir, "motif_collection_celltype_signatures.csv")
 coll_csv       <- file.path(fig_dir, "motif_collection_robustness.csv")
+dmr_csv        <- "/icbb/projects/igunduz/DARPA_analysis/rnbeads_C19_mono_relabelled_sitelevel/dmr_mono1.csv"
+
+# "d30" is a legacy mislabel for the day-28 influenza timepoint
+fix_d28 <- function(df) {
+  chr <- vapply(df, is.character, logical(1))
+  df[chr] <- lapply(df[chr], function(x) gsub("(Influenza_|Flu_|FLU_)(d|day)30", "\\1\\228", x))
+  df
+}
 
 ## ---- 1. Final layout --------------------------------------------------------
 final_layout <- tibble::tribble(
   ~new,          ~description,
   "Table S1",    paste(
-    "Sample metadata of the scATAC-seq dataset. For OP samples, record_id gives the",
-    "participant, so repeat time points of one person share a record_id"),
+    "Sample metadata of the scATAC-seq dataset. Donor_ID gives the participant, so repeat",
+    "samples of one person share a Donor_ID; it is blank for the 8 OP samples without",
+    "participant metadata"),
   "Table S2",    paste(
     "Performance of the molecular sex classifier: training-set size, leave-one-out",
     "accuracy with its confidence interval, agreement with the held-out chrY",
@@ -131,19 +136,16 @@ final_layout <- tibble::tribble(
   "Table S9",    paste(
     "Differential gene activity (non-imputed gene scores) of each CD8+ memory T-cell",
     "subcluster in the HIV cohort against the other subclusters (Wilcoxon test with TSS",
-    "enrichment and fragment-count matched background; FDR <= 0.05, log2FC >= 0.25);",
-    "the columns to the right give the exhaustion signature score (mean z-scored gene",
-    "score of PDCD1, HAVCR2, TIGIT, LAG3, CTLA4, TOX, ENTPD1 and CXCL13) per subcluster",
-    "against the other subclusters (two-sided Wilcoxon, Bonferroni) and the number of",
-    "subjects with a higher mean score"),
+    "enrichment and fragment-count matched background; FDR <= 0.05, log2FC >= 0.25). The first",
+    "rows give the exhaustion signature score (mean z-scored gene score of PDCD1, HAVCR2, TIGIT,",
+    "LAG3, CTLA4, TOX, ENTPD1 and CXCL13) per subcluster against the other subclusters",
+    "(two-sided Wilcoxon, Bonferroni) and the number of subjects with a higher mean score;",
+    "the test column names the test of each row"),
   "Table S10",   paste(
-    "Differentially accessible cCREs in exhausted (C1, C2) versus other CD8+ memory T cells",
+    "Differentially accessible cCREs in exhausted (C1-C3) versus other CD8+ memory T cells",
     "in the HIV cohort (Wilcoxon test with matched background; FDR <= 0.1, |log2FC| >= 1)"),
   "Table S11",   paste(
-    "Differentially accessible cCREs for COVID-19 severe vs control in CD14+ monocytes;",
-    "the columns to the right summarise their overlap with the moderate vs control DARs:",
-    "shared and one-group-only counts, direction concordance and fold-change correlation",
-    "among the shared regions"),
+    "Differentially accessible cCREs for COVID-19 severe vs control in CD14+ monocytes"),
   "Table S12",   paste(
     "Balance of the per-sample quality-control metrics between the groups compared",
     "in each within-cohort differential analysis: median and maximum standardised",
@@ -171,23 +173,24 @@ final_layout <- tibble::tribble(
     "the mapping, coverage and methylation-rate metrics"),
   "Table S18",   paste(
     "Quality-control statistics for each snmC-seq pseudobulk (one per cell type",
-    "x sample): donor, exposure group, cells pooled, per-cell sequencing depth",
-    "and mapping metrics, CpGs called, CpG coverage and its distribution, global",
-    "mCG level, and the CCC rate as the bisulfite non-conversion estimate"),
+    "x sample): donor, library, exposure group, cells pooled, per-cell sequencing",
+    "depth, mapping ratio and genome coverage, mean mCG and mCH levels, and the CCC",
+    "rate as the bisulfite non-conversion estimate"),
   "Table S19",   paste(
     "Pairwise Wilcoxon test between one vs other cell type manner for methylTFR",
     "and chromVAR z-scores"),
   "Table S20",   paste(
     "snmC-seq pseudobulk quality control summarised per exposure group and cell",
-    "type: number of pseudobulks and donors, cells pooled, CpGs called and global",
-    "mCG level"),
-  "Table S21",   "Differentially methylated cCREs in CD14+ monocytes",
+    "type: number of pseudobulks and donors, cells pooled, per-cell sequencing depth",
+    "and genome coverage, and mean mCG level"),
+  "Table S21",   paste(
+    "Differentially methylated cCREs in CD14+ monocytes, severe COVID-19 (6 samples dominated by",
+    "the Monocyte1 cluster) vs control (12 samples), FDR < 0.05; log2FC is the mean methylation",
+    "difference, severe minus control"),
   "Table S22",   paste(
     "miloR neighbourhood differential abundance in HIV CD8+ T cells: per neighbourhood,",
     "the majority cluster and its share of cells, log2 fold change chronic vs pre-infection",
-    "(edgeR quasi-likelihood, ~ Subject + Stage, 12 samples), P value, FDR and spatial FDR.",
-    "Right: neighbourhoods at spatial FDR < 0.1 per pseudo-replicate seed with real",
-    "and within-subject permuted stage labels"),
+    "(edgeR quasi-likelihood, ~ Subject + Stage, 12 samples), P value, FDR and spatial FDR"),
   "Table S23",   paste(
     "Cell-type annotation without batch correction, per sample and cell type: number of",
     "cells, fraction assigned to the same cell type when clustering the uncorrected",
@@ -202,10 +205,7 @@ final_layout <- tibble::tribble(
   "Table S25",   paste(
     "Cross-modality concordance of the T-cell populations in Figure 4, per cohort: fraction",
     "of accessibility cells whose nearest methylation cell in the CCA embedding comes from the",
-    "matching sorted population, and the reverse. Right: memory minus naive chromVAR differences",
-    "recomputed on concordant accessibility cells only, compared with all cells (Pearson r and",
-    "fraction of motifs with the same sign, 632 JASPAR 2020 motifs). Far right: confusion table of",
-    "each T-cell label against the label of its nearest cell in the other modality"),
+    "matching sorted population, and the reverse"),
   "Table S26",   paste(
     "Correlation of CD14+ monocyte accessibility fold changes between COVID-19 and influenza",
     "comparisons (25,000 peaks): Pearson r, parametric P value, two-sided empirical P value from",
@@ -217,17 +217,19 @@ final_layout <- tibble::tribble(
     "the top three markers and how many of them are among the cell type's overall top three"),
   "Table S28",   paste(
     "Altius versus JASPAR 2020 motif collections, grouped by the archetype clusters of",
-    "Vierstra et al. (v1.0; each JASPAR motif assigned to the archetype of its TF): agreement per",
-    "archetype for cell-type signatures and exposure effects (same sign, Pearson r, number of",
-    "tests with BH-adjusted P < 0.05). Right: z-score difference and adjusted P value per",
-    "archetype, comparison and cell type in each collection")
+    "Vierstra et al. (v1.0; each JASPAR motif assigned to the archetype of its TF). Cell-type",
+    "signatures: each cell type vs all other pseudobulks. Exposure effects: each exposure group",
+    "vs its within-cohort control, tested within each cell type (differentialDeviations,",
+    "BH-adjusted). Per row: mean chromVAR z-score difference per archetype in each collection,",
+    "adjusted P values (exposure effects only), number of motifs per archetype, and whether the",
+    "two collections agree in sign")
 )
 
 # final numbering = order of first citation in the manuscript, related tables kept together
 table_renumber <- c(
-  "Table S1" = "Table S1",   "Table S2" = "Table S2",   "Table S3" = "Table S3",   "Table S23" = "Table S4",
-  "Table S27" = "Table S5",  "Table S4" = "Table S6",   "Table S5" = "Table S7",   "Table S28" = "Table S8",
-  "Table S6" = "Table S9",   "Table S7" = "Table S10",  "Table S8" = "Table S11",  "Table S9" = "Table S12",
+  "Table S1"  = "Table S1",  "Table S2"  = "Table S2",  "Table S3"  = "Table S3",  "Table S23" = "Table S4",
+  "Table S27" = "Table S5",  "Table S4"  = "Table S6",  "Table S5"  = "Table S7",  "Table S28" = "Table S8",
+  "Table S6"  = "Table S9",  "Table S7"  = "Table S10", "Table S8"  = "Table S11", "Table S9"  = "Table S12",
   "Table S22" = "Table S13", "Table S10" = "Table S14", "Table S26" = "Table S15", "Table S11" = "Table S16",
   "Table S12" = "Table S17", "Table S13" = "Table S18", "Table S14" = "Table S19", "Table S15" = "Table S20",
   "Table S16" = "Table S21", "Table S17" = "Table S22", "Table S18" = "Table S23", "Table S25" = "Table S24",
@@ -246,13 +248,12 @@ source_sheet <- c(
   "Table S11" = "Table S8",
   "Table S14" = "Table S9",
   "Table S15" = "Table S7",
-  "Table S19" = "Table S10",
-  "Table S21" = "Table S11"
+  "Table S19" = "Table S10"
 )
 
 # retired sheets, removed before any renaming
 drop_sheets <- c("Table S1B", "Table S1C", "Table S1D",
-                 "Table S3B", "Table S3C")
+                 "Table S3B", "Table S3C", "Table S11")
 
 ## ---- 2. New table content ---------------------------------------------------
 # (a) cell-type composition statistics
@@ -449,23 +450,6 @@ cl_genes <- read.csv(cl_markers_csv, stringsAsFactors = FALSE) %>%
                    .groups = "drop")
 jacc_supp <- dplyr::left_join(jacc_supp, cl_genes, by = "Cluster")
 
-# (g) moderate vs severe DAR overlap (08_1_chraccr_plots.R), written beside the S11 DAR table
-modsev <- read.csv(modsev_csv, stringsAsFactors = FALSE)
-modsev_supp <- data.frame(
-  `Moderate vs severe DAR overlap` = c(
-    "DARs, moderate vs control",
-    "DARs, severe vs control",
-    "Shared",
-    "Moderate only",
-    "Severe only",
-    "Direction concordance among shared (%)",
-    "Fold-change correlation among shared (r)"),
-  Value = c(modsev$moderate_DARs, modsev$severe_DARs, modsev$shared,
-            modsev$moderate_only, modsev$severe_only,
-            modsev$pct_sign_concordant, modsev$shared_lfc_pearson),
-  check.names = FALSE
-)
-
 # (f) miloR, HIV CD8+ T cells (Table S22); stage labels by position, as in 10_tcells.R
 milo_supp <- read.csv(milo_csv, stringsAsFactors = FALSE) %>%
   dplyr::transmute(
@@ -477,15 +461,40 @@ milo_supp <- read.csv(milo_csv, stringsAsFactors = FALSE) %>%
     `Significant (spatial FDR < 0.1)` = !is.na(SpatialFDR) & SpatialFDR < 0.1
   ) %>%
   dplyr::arrange(`Spatial FDR`)
-milo_seeds <- read.csv(milo_seed_csv, stringsAsFactors = FALSE)
-milo_seed_supp <- data.frame(
-  `Pseudo-replicate seed` = c(as.character(milo_seeds$seed), "median"),
-  `Significant, real labels` = c(milo_seeds$n_sig_real_labels,
-                                 median(milo_seeds$n_sig_real_labels)),
-  `Significant, permuted labels` = c(milo_seeds$n_sig_permuted_null,
-                                     median(milo_seeds$n_sig_permuted_null)),
-  check.names = FALSE
-)
+
+# (j) Altius vs JASPAR 2020 per archetype (13_cvar_analysis.R): cell-type signatures and exposure effects in one table
+max_or_na <- function(x) if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE)
+coll_res <- read.csv(coll_csv, stringsAsFactors = FALSE, check.names = FALSE)
+coll_n <- coll_res %>%
+  dplyr::group_by(family) %>%
+  dplyr::summarise(n_motifs_Altius = max_or_na(n_motifs_Altius),
+                   `n_motifs_JASPAR 2020` = max_or_na(`n_motifs_JASPAR 2020`), .groups = "drop")
+motif_coll_supp <- dplyr::bind_rows(
+  read.csv(ct_sig_csv, stringsAsFactors = FALSE, check.names = FALSE) %>%
+    dplyr::transmute(analysis = "cell-type signature",
+                     comparison = paste(cell_type, "vs all other pseudobulks"),
+                     cell_type, family, diff_Altius = Altius, `diff_JASPAR 2020` = `JASPAR 2020`) %>%
+    dplyr::left_join(coll_n, by = "family") %>%
+    dplyr::mutate(same_sign = sign(diff_Altius) == sign(`diff_JASPAR 2020`)),
+  coll_res %>%
+    dplyr::transmute(analysis = "exposure effect", comparison, cell_type, family,
+                     diff_Altius, `diff_JASPAR 2020`, padj_Altius, `padj_JASPAR 2020`,
+                     n_motifs_Altius, `n_motifs_JASPAR 2020`, same_sign)
+) %>%
+  dplyr::rename(archetype = family) %>%
+  dplyr::relocate(padj_Altius, `padj_JASPAR 2020`, .after = `diff_JASPAR 2020`)
+
+# (k) CD8+ memory subcluster markers with the exhaustion signature test as the first rows (Table S9)
+tex_supp <- dplyr::bind_rows(
+  read.csv(tex_sig_csv, stringsAsFactors = FALSE) %>%
+    dplyr::transmute(group_name = cluster, name = "Exhaustion signature (8 genes)",
+                     test = "signature score, two-sided Wilcoxon, Bonferroni",
+                     n_cells, mean_score, mean_score_other, p_value,
+                     p_adj_bonferroni = p_adj, n_subjects_higher),
+  read.csv(tex_markers_csv, stringsAsFactors = FALSE) %>%
+    dplyr::mutate(test = "gene activity, Wilcoxon with matched background")
+) %>%
+  dplyr::relocate(group_name, name, test)
 
 # (h) per-motif statistics behind the footprint figures (Table S24)
 fp_tcell <- dplyr::bind_rows(lapply(list(CD4 = c("thmem", "TH", "cd4tmem"), CD8 = c("tcmem", "TC", "cd8tmem")), function(f) {
@@ -509,13 +518,21 @@ fp_stats <- dplyr::bind_rows(fp_tcell, fp_mono) %>%
   dplyr::relocate(comparison, TF, motif)
 write.csv(fp_stats, file.path(fig_dir, "footprint_motif_stats.csv"), row.names = FALSE)
 
+# (i) DMRs with corrected sample labels, severe mono1 vs control (02_2_run_RnBeads_C19.R, mode mono1);
+#     log2FC keeps its published meaning, the mean methylation difference severe minus control
+dmr_supp <- read.csv(dmr_csv, stringsAsFactors = FALSE) %>%
+  tidyr::separate(region, c("Chromosome", "Start", "End"), sep = "_", convert = TRUE) %>%
+  dplyr::transmute(Chromosome, Start, End, Strand = "*", log2FC = -diff) %>%
+  dplyr::arrange(Chromosome, Start)
+
 new_content <- list(
+  "Table S21"  = dmr_supp,
   "Table S25"  = read.csv(xmod_csv, stringsAsFactors = FALSE),
   "Table S26"  = read.csv(flu_null_csv, stringsAsFactors = FALSE),
   "Table S27"  = read.csv(marker_csv, stringsAsFactors = FALSE),
-  "Table S28"  = read.csv(arch_csv, stringsAsFactors = FALSE, check.names = FALSE),
+  "Table S28"  = motif_coll_supp,
   "Table S2"   = read.csv(sex_lda_csv, stringsAsFactors = FALSE),
-  "Table S9"   = read.csv(tex_markers_csv, stringsAsFactors = FALSE),
+  "Table S9"   = tex_supp,
   "Table S10"  = read.csv(tex_peaks_csv, stringsAsFactors = FALSE),
   "Table S22"  = milo_supp,
   "Table S23"  = read.csv(annot_conf_csv, stringsAsFactors = FALSE),
@@ -531,7 +548,7 @@ new_content <- list(
   "Table S18"  = pbqc_supp,
   "Table S20"  = pbqc_grp_supp
 )
-new_content <- new_content[!vapply(new_content, is.null, logical(1))]
+new_content <- lapply(new_content[!vapply(new_content, is.null, logical(1))], fix_d28)
 
 ## ---- 3. Rename the carried-over sheets --------------------------------------
 wb <- openxlsx::loadWorkbook(supp_in)
@@ -579,34 +596,6 @@ if (!(all(names(new_content) %in% names(wb)) &&
     }
   }
 
-  # S11 is carried over; the overlap summary goes two columns right of the DAR table
-  s11 <- openxlsx::readWorkbook(wb, "Table S11")
-  openxlsx::writeData(wb, "Table S11", modsev_supp, startCol = ncol(s11) + 2,
-                      headerStyle = hdr)
-  openxlsx::setColWidths(wb, "Table S11", cols = ncol(s11) + 2:3, widths = c(40, 10))
-
-  # S22: pseudo-replicate real vs permuted counts, two columns right of the neighbourhood table
-  openxlsx::writeData(wb, "Table S22", milo_seed_supp, startCol = ncol(milo_supp) + 2,
-                      headerStyle = hdr)
-  openxlsx::setColWidths(wb, "Table S22", cols = ncol(milo_supp) + 2:4, widths = c(22, 24, 28))
-
-  # S9: exhaustion signature per subcluster, two columns right of the marker table
-  openxlsx::writeData(wb, "Table S9", read.csv(tex_sig_csv, stringsAsFactors = FALSE),
-                      startCol = ncol(new_content[["Table S9"]]) + 2, headerStyle = hdr)
-
-  # S25 and S28: second table two columns right of the first
-  openxlsx::writeData(wb, "Table S25", read.csv(xmod_hc_csv, stringsAsFactors = FALSE),
-                      startCol = ncol(new_content[["Table S25"]]) + 2, headerStyle = hdr)
-  openxlsx::writeData(wb, "Table S25", read.csv(xmod_conf_csv, stringsAsFactors = FALSE),
-                      startCol = ncol(new_content[["Table S25"]]) + ncol(read.csv(xmod_hc_csv)) + 3, headerStyle = hdr)
-  openxlsx::writeData(wb, "Table S28", read.csv(coll_csv, stringsAsFactors = FALSE, check.names = FALSE),
-                      startCol = ncol(new_content[["Table S28"]]) + 2, headerStyle = hdr)
-
-  # S21 is carried over with log2FC stored as text with a decimal comma
-  s21 <- openxlsx::readWorkbook(wb, "Table S21")
-  s21$log2FC <- as.numeric(sub(",", ".", s21$log2FC, fixed = TRUE))
-  openxlsx::writeData(wb, "Table S21", s21, headerStyle = hdr)
-
   # S1 is carried over; hiv1/10/11/12 stage labels fixed (utils/helpers.R)
   s1 <- openxlsx::readWorkbook(wb, "Table S1")
   s1 <- fix_hiv_labels(s1, sample_col = "arrow_name", group_col = "exposure_group",
@@ -619,8 +608,13 @@ if (!(all(names(new_content) %in% names(wb)) &&
   # OP sex and subject (record_id) from the snmC annotation
   op <- s1$exposure_type == "OP"
   op_meta <- op_subject_meta(s1$arrow_name[op], file.path(annot, "allc_full_sampleannot_290823.tsv"))
-  s1$Sex[op]       <- op_meta$Sex
-  s1$record_id[op] <- op_meta$subject
+  s1$Sex_reported[op] <- op_meta$Sex
+  s1$record_id[op]    <- op_meta$subject
+  s1$Donor_ID[op]     <- op_meta$subject
+  s1$Donor_ID         <- sub("^ATAC_", "", s1$Donor_ID)
+  s1 <- fix_d28(s1[, !names(s1) %in% c("Age", "Sex", "P_male", "Sex_metadata_flag")])
+  openxlsx::removeWorksheet(wb, "Table S1")
+  openxlsx::addWorksheet(wb, "Table S1")
   openxlsx::writeData(wb, "Table S1", s1, headerStyle = hdr)
 
   ## ---- 4b. Renumber to the final order ----------------------------------------

@@ -228,7 +228,6 @@ gene_long <- function(gsm, genes, group, levels) {
 gsm <- getMatrixFromProject(project, useMatrix = "GeneScoreMatrix")
 hiv_df <- gene_long(gsm, lineage_genes, as.character(project$ClustersHIV)[match(colnames(gsm), project$cellNames)],
                     cluster_levels)
-rm(gsm); gc()
 
 pB <- ggplot(hiv_df, aes(x = Group, y = Activity, fill = Group)) +
   geom_violin(scale = "width", trim = TRUE, linewidth = 0.2) +
@@ -239,21 +238,54 @@ pB <- ggplot(hiv_df, aes(x = Group, y = Activity, fill = Group)) +
   theme_paper +
   theme(axis.text.x = element_text(colour = ifelse(cluster_levels %in% tex_clusters, tex_col, "black")))
 
-# C, D: imputed gene activity and chromVAR TF activity on the HIV CD8+ memory UMAP
+# C, D: imputed gene activity and chromVAR TF activity on the HIV CD8+ memory UMAP, each led by its combined
+# exhaustion program (as in 10_tcells.R, on imputed values) and closed by the cluster map
 if (length(project@imputeWeights) == 0) project <- addImputeWeights(project)
+iw <- getImputeWeights(project)
+exh_genes <- c("PDCD1", "HAVCR2", "TIGIT", "LAG3", "CTLA4", "TOX", "ENTPD1", "CXCL13")
+gm <- SummarizedExperiment::assay(gsm)[match(exh_genes, SummarizedExperiment::rowData(gsm)$name), , drop = FALSE]
+gene_prog <- colMeans(t(scale(t(as.matrix(imputeMatrix(gm, iw))))), na.rm = TRUE)
+rm(gsm, gm); gc()
+terminal_tfs <- c("NFKB1", "NFKB2", "BATF", "IRF4", "NFATC1")
+got <- get_z("MotifMatrix")
+tm <- got$z[sub("_[0-9]+$", "", rownames(got$z)) %in% terminal_tfs, , drop = FALSE]
+tf_prog <- colMeans(as.matrix(imputeMatrix(tm, iw)), na.rm = TRUE)
+rm(got, tm); gc()
+project <- addCellColData(project, data = unname(gene_prog), name = "ExhaustionProgram", cells = names(gene_prog), force = TRUE)
+project <- addCellColData(project, data = unname(tf_prog), name = "TerminalTexProgram", cells = names(tf_prog), force = TRUE)
+
+umap_one <- function(colorBy, name, title, quant_cut, pal = NULL, impute = TRUE) {
+  p <- plotEmbedding(ArchRProj = project, colorBy = colorBy, name = name, embedding = "UMAP_HIV", pal = pal,
+                     imputeWeights = if (impute) iw else NULL, quantCut = quant_cut, size = 0.15, rastr = TRUE)
+  sc <- p$scales$get_scales("colour")
+  if (!is.null(sc)) sc$breaks <- scales::breaks_pretty(n = 3)
+  p + labs(title = title, x = NULL, y = NULL) + theme_umap
+}
 umap_grid <- function(matrix_name, names, titles, quant_cut) {
   p <- plotEmbedding(ArchRProj = project, colorBy = matrix_name, name = names, embedding = "UMAP_HIV",
-                     imputeWeights = getImputeWeights(project), quantCut = quant_cut, size = 0.15, rastr = TRUE)
+                     imputeWeights = iw, quantCut = quant_cut, size = 0.15, rastr = TRUE)
   if (inherits(p, "ggplot")) p <- list(p)
   p <- lapply(seq_along(p), function(i) p[[i]] + labs(title = titles[i], x = NULL, y = NULL) + theme_umap)
   patchwork::wrap_elements(full = patchwork::wrap_plots(p, ncol = 2))
 }
-pC <- umap_grid("GeneScoreMatrix", c("FOXP3", "CD4", "CD8A", "CD8B"), c("FOXP3", "CD4", "CD8A", "CD8B"), c(0.01, 0.95))
+umap_clusters <- plotEmbedding(ArchRProj = project, colorBy = "cellColData", name = "ClustersHIV", embedding = "UMAP_HIV",
+                               pal = cluster_palette, size = 0.15, rastr = TRUE, labelMeans = TRUE) +
+  labs(title = "Clusters (C1-C3 Tex)", x = NULL, y = NULL) + theme_umap + theme(legend.position = "none")
+
+pC <- patchwork::wrap_elements(full = patchwork::wrap_plots(c(
+  list(umap_one("cellColData", "ExhaustionProgram", "Exhaustion program", c(0.01, 0.99),
+                pal = paletteContinuous("blueYellow"), impute = FALSE)),
+  lapply(c("FOXP3", "CD4", "CD8A", "CD8B"), function(g) umap_one("GeneScoreMatrix", g, g, c(0.01, 0.95))),
+  list(umap_clusters)), ncol = 3))
 
 tf_show <- c("FOXP2", "FOXP3", "TBX21", "EOMES")
 motif_z <- grep("^z:", getFeatures(project, useMatrix = "MotifMatrix"), value = TRUE)
 tf_names <- vapply(tf_show, function(tf) grep(paste0("^z:", tf, "_"), motif_z, value = TRUE)[1], character(1))
-pD <- umap_grid("MotifMatrix", unname(tf_names), tf_show, c(0.01, 0.99))
+pD <- patchwork::wrap_elements(full = patchwork::wrap_plots(c(
+  list(umap_one("cellColData", "TerminalTexProgram", "Terminal Tex TFs", c(0.01, 0.99),
+                impute = FALSE)),
+  lapply(seq_along(tf_show), function(i) umap_one("MotifMatrix", tf_names[[i]], tf_show[i], c(0.01, 0.99))),
+  list(umap_clusters)), ncol = 3))
 
 # E: donor composition of each subcluster
 donor_comp <- read.csv(file.path(fig_dir, "hiv_cluster_donor_composition.csv"), stringsAsFactors = FALSE)
@@ -381,7 +413,7 @@ pB2 <- umap_grid("GeneScoreMatrix", c("CTLA4", "HAVCR2"), c("CTLA4", "HAVCR2"), 
 # C: cluster marker genes from gene activity, genes as rows and clusters as columns
 markersGS <- getMarkerFeatures(ArchRProj = project, useMatrix = "GeneScoreMatrix", groupBy = "ClustersHIV",
                                bias = c("TSSEnrichment", "log10(nFrags)"), testMethod = "wilcoxon")
-heat_genes <- c("TIGIT", "NCAM1", "CTLA4", "ROBO1", "HAVCR2", "ROBO2")
+heat_genes <- c("TIGIT", "NCAM1", "CTLA4", "ROBO1", "HAVCR2", "ROBO2", "PDCD1", "TOX", "ENTPD1", "CXCL13", "LAG3")
 heat_mat <- markerHeatmap(seMarker = markersGS, cutOff = "FDR <= 1 & Log2FC >= 0.25", labelMarkers = heat_genes,
                           transpose = FALSE, returnMatrix = TRUE)
 if (!all(colnames(heat_mat) %in% cluster_levels)) heat_mat <- t(heat_mat)
@@ -401,7 +433,7 @@ hm <- ComplexHeatmap::Heatmap(
     show_annotation_name = FALSE, show_legend = FALSE),
   right_annotation = ComplexHeatmap::rowAnnotation(genes = ComplexHeatmap::anno_mark(
     at = heat_rows[heat_keep], labels = heat_genes[heat_keep], link_width = unit(2, "mm"),
-    labels_gp = grid::gpar(fontsize = 6, col = ifelse(heat_genes[heat_keep] %in% c("CTLA4", "HAVCR2"), tex_col, "black")))),
+    labels_gp = grid::gpar(fontsize = 6, col = ifelse(heat_genes[heat_keep] %in% exh_genes, tex_col, "black")))),
   heatmap_legend_param = list(title = paste0("Column Z-Scores\n", nrow(heat_mat), " features\nGene Score Matrix"),
                               direction = "horizontal", title_position = "topcenter", at = c(-2, 2),
                               legend_width = unit(15, "mm"), title_gp = grid::gpar(fontsize = 7),

@@ -21,7 +21,7 @@ suppressPackageStartupMessages({
 })
 
 # Set the paths
-plot_dir <- "/icbb/projects/igunduz/C19_mFOOT_140725_mono1_jaspar2020_v2/"
+plot_dir <- "/icbb/projects/igunduz/C19_mFOOT_relabelled_221226_mono1_jaspar2020/"
 if (!dir.exists(plot_dir)) dir.create(plot_dir)
 motifset <- "jaspar2020_distal"
 
@@ -34,20 +34,20 @@ tfset <- if (motifset == "jaspar2020_distal") {
 }
 tf_bindsites <- getTFbindsites(motifSet = tfset)
 gc_dist <- readRDS("/icbb/projects/igunduz/annotation/genome_wide_GC.RDS")
-enhancer <- readRDS("/icbb/projects/share/annotations/methylTFRAnnotationHg38/inst/extdata/distal_regions.RDS")
+enhancer <- readRDS("/icbb/projects/share/annotations/distal_regions.RDS")
 filtered_names <- names(tf_bindsites)
 flankNorm <- 50
 
 # Define the paths to the methylome data for COVID-19 samples
 covid_samples <- list(
   CommercialControl_healthy = list(sample = "/icbb/projects/igunduz/new_covid19_pseudobulks_180924/CommercialControl_healthy.bedGraph", name = "CommercialControl_healthy"),
-  COVID_severe_mono_1 = list(sample = "/icbb/projects/igunduz/new_covid19_pseudobulks_080425/severe_mono1.bedGraph", name = "COVID_severe_mono_1") # ,
+  COVID_severe_mono_1 = list(sample = "/icbb/projects/igunduz/new_covid19_pseudobulks_relabelled_221226/severe_mono1.bedGraph", name = "COVID_severe_mono_1") # ,
 )
 
 # Load the methylome data for each sample
 covid_samples <- lapply(covid_samples, function(s) {
   logger.info(paste("Loading sample", s$name))
-  s$sample <- read_methylome(s$sample, type = "bismarkcytosine", 1)
+  s$sample <- readMethylome(s$sample, type = "bismarkcytosine", 1)
   return(s)
 })
 

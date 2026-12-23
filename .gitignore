@@ -72,8 +72,10 @@ data/
 nohup.out
 
 # Side work: snmC relabelling check, off GitHub until confirmed
-src/meth/02_3_C19_relabelled_RnBeads.R
 figures/c19_mono_relabelled_samples.csv
 figures/c19_mono_dmr_relabelled_vs_published.csv
 src/meth/04_2_C19_relabelled_mfoot.R
 figures/c19_mono_relabelled_footprints.*
+
+# Scratch copies
+tmp/

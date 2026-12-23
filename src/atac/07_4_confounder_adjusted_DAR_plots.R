@@ -389,7 +389,7 @@ cor_lab <- res %>%
 
 p_scatter <- ggplot(plot_pts, aes(x = log2FC_unadj, y = log2FC_adj, colour = status)) +
   geom_abline(slope = 1, intercept = 0, colour = "grey60", linetype = "dashed") +
-  geom_point(size = 0.5, alpha = 0.5) +
+  ggrastr::rasterise(geom_point(size = 0.5, alpha = 0.5), dpi = 300) +
   geom_text(data = cor_lab, inherit.aes = FALSE,
     aes(x = -Inf, y = Inf, label = lab), hjust = -0.1, vjust = 1.2, size = 3) +
   facet_wrap(~panel, scales = "free", ncol = min(4, max(1, nrow(res_scatter)))) +
