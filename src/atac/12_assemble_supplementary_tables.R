@@ -147,10 +147,12 @@ final_layout <- tibble::tribble(
   "Table S11",   paste(
     "Differentially accessible cCREs for COVID-19 severe vs control in CD14+ monocytes"),
   "Table S12",   paste(
-    "Balance of the per-sample quality-control metrics between the groups compared",
-    "in each within-cohort differential analysis: median and maximum standardised",
-    "mean difference, the median expected under the null at these group sizes, and",
-    "the number of comparisons in which the metric is imbalanced by permutation"),
+    "Sample-quality differences between the groups compared in each within-cohort",
+    "differential analysis. For each QC metric: median and maximum absolute standardised",
+    "mean difference (SMD) between the two groups across the comparisons, the median",
+    "|SMD| expected by chance at these group sizes (5,000 label permutations), the number",
+    "of comparisons in which the groups differ (permutation P, BH-adjusted < 0.05), and",
+    "the smallest unadjusted permutation P"),
   "Table S13",   paste(
     "Differentially accessible regions re-called with the per-sample quality-control",
     "metrics included in the differential model, compared with the unadjusted calls,",
@@ -401,10 +403,10 @@ bal_supp <- read.csv(bal_csv, stringsAsFactors = FALSE) %>%
     `QC metric`                              = covariate,
     `Comparisons tested`                     = n_comparisons,
     `Median |SMD|`                           = signif(median_abs_SMD, 3),
-    `Median |SMD| expected under the null`    = signif(null_median_abs_SMD, 3),
+    `Median |SMD| expected by chance`         = signif(null_median_abs_SMD, 3),
     `Max |SMD|`                              = signif(max_abs_SMD, 3),
-    `Comparisons imbalanced (permutation)`   = n_imbalanced_perm,
-    `Smallest permutation p`                 = signif(min_p_perm, 3)
+    `Comparisons differing (BH < 0.05)`      = n_imbalanced_perm,
+    `Smallest unadjusted permutation P`     = signif(min_p_perm, 3)
   )
 
 adj_supp <- read.csv(adj_csv, stringsAsFactors = FALSE) %>%

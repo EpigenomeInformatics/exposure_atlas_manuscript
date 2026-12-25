@@ -161,23 +161,31 @@ motif_up <- function(se, proj) {
   data.frame(TF = rownames(enr), mlog10Padj = SummarizedExperiment::assay(enr)[, 1], stringsAsFactors = FALSE)
 }
 
-se_full <- tex_contrast(project)
-full <- marker_df(se_full)
-full$isDAR <- full$FDR <= fdr_cut & abs(full$Log2FC) >= l2fc_cut
-motifs_lodo <- motif_up(se_full, project) %>% dplyr::mutate(held_out = "All four donors")
+# leave-one-donor-out results cached; delete the rds to recompute
+lodo_rds <- file.path(fig_dir, "tex_v2_leave_one_donor_out_cache.rds")
+if (file.exists(lodo_rds)) {
+  lodo <- readRDS(lodo_rds)
+  full <- lodo$full; folds <- lodo$folds; motifs_lodo <- lodo$motifs_lodo
+} else {
+  se_full <- tex_contrast(project)
+  full <- marker_df(se_full)
+  full$isDAR <- full$FDR <= fdr_cut & abs(full$Log2FC) >= l2fc_cut
+  motifs_lodo <- motif_up(se_full, project) %>% dplyr::mutate(held_out = "All four donors")
 
-folds <- list()
-for (d in donors) {
-  proj_d <- ArchR::subsetCells(project, cellNames = project$cellNames[project$Subject != d])
-  se_d <- tex_contrast(proj_d)
-  folds[[d]] <- marker_df(se_d) %>% dplyr::mutate(held_out = d)
-  motifs_lodo <- dplyr::bind_rows(motifs_lodo, motif_up(se_d, proj_d) %>%
-                                    dplyr::mutate(held_out = paste0("without ", subject_label[[d]])))
-  rm(proj_d, se_d); gc()
+  folds <- list()
+  for (d in donors) {
+    proj_d <- ArchR::subsetCells(project, cellNames = project$cellNames[project$Subject != d])
+    se_d <- tex_contrast(proj_d)
+    folds[[d]] <- marker_df(se_d) %>% dplyr::mutate(held_out = d)
+    motifs_lodo <- dplyr::bind_rows(motifs_lodo, motif_up(se_d, proj_d) %>%
+                                      dplyr::mutate(held_out = paste0("without ", subject_label[[d]])))
+    rm(proj_d, se_d); gc()
+  }
+  folds <- dplyr::bind_rows(folds) %>%
+    dplyr::inner_join(full %>% dplyr::select(peak, Log2FC_full = Log2FC, isDAR_full = isDAR), by = "peak") %>%
+    dplyr::mutate(isDAR_fold = FDR <= fdr_cut & abs(Log2FC) >= l2fc_cut)
+  saveRDS(list(full = full, folds = folds, motifs_lodo = motifs_lodo), lodo_rds)
 }
-folds <- dplyr::bind_rows(folds) %>%
-  dplyr::inner_join(full %>% dplyr::select(peak, Log2FC_full = Log2FC, isDAR_full = isDAR), by = "peak") %>%
-  dplyr::mutate(isDAR_fold = FDR <= fdr_cut & abs(Log2FC) >= l2fc_cut)
 
 lodo_summary <- folds %>%
   dplyr::group_split(held_out) %>%
@@ -238,28 +246,22 @@ pB <- ggplot(hiv_df, aes(x = Group, y = Activity, fill = Group)) +
   theme_paper +
   theme(axis.text.x = element_text(colour = ifelse(cluster_levels %in% tex_clusters, tex_col, "black")))
 
-# C, D: imputed gene activity and chromVAR TF activity on the HIV CD8+ memory UMAP, each led by its combined
-# exhaustion program (as in 10_tcells.R, on imputed values) and closed by the cluster map
+# C, D: imputed gene activity (lineage genes and Figure 2C heatmap markers) and chromVAR TF activity on the HIV CD8+ memory UMAP
 if (length(project@imputeWeights) == 0) project <- addImputeWeights(project)
 iw <- getImputeWeights(project)
 exh_genes <- c("PDCD1", "HAVCR2", "TIGIT", "LAG3", "CTLA4", "TOX", "ENTPD1", "CXCL13")
-gm <- SummarizedExperiment::assay(gsm)[match(exh_genes, SummarizedExperiment::rowData(gsm)$name), , drop = FALSE]
-gene_prog <- colMeans(t(scale(t(as.matrix(imputeMatrix(gm, iw))))), na.rm = TRUE)
-rm(gsm, gm); gc()
-terminal_tfs <- c("NFKB1", "NFKB2", "BATF", "IRF4", "NFATC1")
-got <- get_z("MotifMatrix")
-tm <- got$z[sub("_[0-9]+$", "", rownames(got$z)) %in% terminal_tfs, , drop = FALSE]
-tf_prog <- colMeans(as.matrix(imputeMatrix(tm, iw)), na.rm = TRUE)
-rm(got, tm); gc()
-project <- addCellColData(project, data = unname(gene_prog), name = "ExhaustionProgram", cells = names(gene_prog), force = TRUE)
-project <- addCellColData(project, data = unname(tf_prog), name = "TerminalTexProgram", cells = names(tf_prog), force = TRUE)
+rm(gsm); gc()
 
-umap_one <- function(colorBy, name, title, quant_cut, pal = NULL, impute = TRUE) {
-  p <- plotEmbedding(ArchRProj = project, colorBy = colorBy, name = name, embedding = "UMAP_HIV", pal = pal,
-                     imputeWeights = if (impute) iw else NULL, quantCut = quant_cut, size = 0.15, rastr = TRUE)
-  sc <- p$scales$get_scales("colour")
-  if (!is.null(sc)) sc$breaks <- scales::breaks_pretty(n = 3)
-  p + labs(title = title, x = NULL, y = NULL) + theme_umap
+# one plotEmbedding call per matrix, so the imputation runs once for all features
+umap_many <- function(colorBy, names, titles, quant_cut) {
+  p <- plotEmbedding(ArchRProj = project, colorBy = colorBy, name = names, embedding = "UMAP_HIV",
+                     imputeWeights = iw, quantCut = quant_cut, size = 0.15, rastr = TRUE)
+  if (inherits(p, "ggplot")) p <- list(p)
+  lapply(seq_along(p), function(i) {
+    # ArchR names the colour scale "color", so set its breaks on the scale itself
+    for (sc in p[[i]]$scales$scales) if (any(sc$aesthetics %in% c("colour", "color"))) sc$breaks <- scales::breaks_pretty(n = 2)
+    p[[i]] + labs(title = titles[i], x = NULL, y = NULL) + theme_umap + theme(legend.key.width = unit(2.4, "mm"))
+  })
 }
 umap_grid <- function(matrix_name, names, titles, quant_cut) {
   p <- plotEmbedding(ArchRProj = project, colorBy = matrix_name, name = names, embedding = "UMAP_HIV",
@@ -268,24 +270,17 @@ umap_grid <- function(matrix_name, names, titles, quant_cut) {
   p <- lapply(seq_along(p), function(i) p[[i]] + labs(title = titles[i], x = NULL, y = NULL) + theme_umap)
   patchwork::wrap_elements(full = patchwork::wrap_plots(p, ncol = 2))
 }
-umap_clusters <- plotEmbedding(ArchRProj = project, colorBy = "cellColData", name = "ClustersHIV", embedding = "UMAP_HIV",
-                               pal = cluster_palette, size = 0.15, rastr = TRUE, labelMeans = TRUE) +
-  labs(title = "Clusters (C1-C3 Tex)", x = NULL, y = NULL) + theme_umap + theme(legend.position = "none")
-
-pC <- patchwork::wrap_elements(full = patchwork::wrap_plots(c(
-  list(umap_one("cellColData", "ExhaustionProgram", "Exhaustion program", c(0.01, 0.99),
-                pal = paletteContinuous("blueYellow"), impute = FALSE)),
-  lapply(c("FOXP3", "CD4", "CD8A", "CD8B"), function(g) umap_one("GeneScoreMatrix", g, g, c(0.01, 0.95))),
-  list(umap_clusters)), ncol = 3))
+umap_genes <- c("FOXP3", "CD4", "CD8A", "CD8B", "TIGIT", "NCAM1", "CTLA4", "ROBO1", "HAVCR2", "ROBO2", "PDCD1",
+                "TOX", "ENTPD1", "CXCL13", "LAG3")
+pC <- patchwork::wrap_elements(full = patchwork::wrap_plots(
+  umap_many("GeneScoreMatrix", umap_genes, umap_genes, c(0.01, 0.95)), ncol = 5))
 
 tf_show <- c("FOXP2", "FOXP3", "TBX21", "EOMES")
 motif_z <- grep("^z:", getFeatures(project, useMatrix = "MotifMatrix"), value = TRUE)
 tf_names <- vapply(tf_show, function(tf) grep(paste0("^z:", tf, "_"), motif_z, value = TRUE)[1], character(1))
-pD <- patchwork::wrap_elements(full = patchwork::wrap_plots(c(
-  list(umap_one("cellColData", "TerminalTexProgram", "Terminal Tex TFs", c(0.01, 0.99),
-                impute = FALSE)),
-  lapply(seq_along(tf_show), function(i) umap_one("MotifMatrix", tf_names[[i]], tf_show[i], c(0.01, 0.99))),
-  list(umap_clusters)), ncol = 3))
+pD <- patchwork::wrap_elements(full = patchwork::wrap_plots(
+  c(umap_many("MotifMatrix", unname(tf_names), tf_show, c(0.01, 0.99)), list(patchwork::plot_spacer(), patchwork::plot_spacer())),
+  ncol = 2))
 
 # E: donor composition of each subcluster
 donor_comp <- read.csv(file.path(fig_dir, "hiv_cluster_donor_composition.csv"), stringsAsFactors = FALSE)
@@ -328,19 +323,26 @@ pF <- ggplot(vol, aes(x = zdiff, y = mlog10padj, colour = group)) +
   theme_paper
 
 # A: the same genes across the atlas T-cell types (T_mix excluded); loaded last, the full project is large
-echo_full <- loadArchRProjectForce(outputDir)
-cd_all <- as.data.frame(getCellColData(echo_full, select = "ClusterCellTypes"))
-cd4_share <- data.frame(Sample = sub("#.*", "", rownames(cd_all)), CellType = cd_all$ClusterCellTypes) %>%
-  dplyr::filter(Sample %in% names(sample_to_subject)) %>%
-  dplyr::group_by(Sample) %>%
-  dplyr::summarise(value = mean(CellType == "T_mem_CD4"), .groups = "drop") %>%
-  dplyr::mutate(Subject = unname(sample_to_subject[Sample]),
-                TimePoint = factor(unname(sample_to_timepoint[Sample]), levels = stage_levels))
-tproj <- ArchR::subsetCells(echo_full, cellNames = rownames(cd_all)[cd_all$ClusterCellTypes %in% tcell_types])
-gsm_t <- getMatrixFromProject(tproj, useMatrix = "GeneScoreMatrix")
-tcell_df <- gene_long(gsm_t, lineage_genes, as.character(tproj$ClusterCellTypes)[match(colnames(gsm_t), tproj$cellNames)],
-                      tcell_types)
-rm(echo_full, tproj, gsm_t); gc()
+panelA_rds <- file.path(fig_dir, "supplementary_figure_4_panelA_cache.rds")
+if (file.exists(panelA_rds)) {
+  panelA <- readRDS(panelA_rds)
+  cd4_share <- panelA$cd4_share; tcell_df <- panelA$tcell_df
+} else {
+  echo_full <- loadArchRProjectForce(outputDir)
+  cd_all <- as.data.frame(getCellColData(echo_full, select = "ClusterCellTypes"))
+  cd4_share <- data.frame(Sample = sub("#.*", "", rownames(cd_all)), CellType = cd_all$ClusterCellTypes) %>%
+    dplyr::filter(Sample %in% names(sample_to_subject)) %>%
+    dplyr::group_by(Sample) %>%
+    dplyr::summarise(value = mean(CellType == "T_mem_CD4"), .groups = "drop") %>%
+    dplyr::mutate(Subject = unname(sample_to_subject[Sample]),
+                  TimePoint = factor(unname(sample_to_timepoint[Sample]), levels = stage_levels))
+  tproj <- ArchR::subsetCells(echo_full, cellNames = rownames(cd_all)[cd_all$ClusterCellTypes %in% tcell_types])
+  gsm_t <- getMatrixFromProject(tproj, useMatrix = "GeneScoreMatrix")
+  tcell_df <- gene_long(gsm_t, lineage_genes, as.character(tproj$ClusterCellTypes)[match(colnames(gsm_t), tproj$cellNames)],
+                        tcell_types)
+  rm(echo_full, tproj, gsm_t); gc()
+  saveRDS(list(cd4_share = cd4_share, tcell_df = tcell_df), panelA_rds)
+}
 
 # violin outlines drawn from cells up to each gene's 99.5th percentile; median and IQR use every cell
 viol_df <- tcell_df %>%
@@ -361,7 +363,7 @@ pA <- ggplot(mapping = aes(x = Group, y = Activity)) +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 
 fig <- patchwork::wrap_plots(A = pA, B = pB, C = pC, D = pD, E = pE, F = pF,
-                             design = "AA\nBB\nCD\nEF", heights = c(2, 2, 4.2, 2.8)) +
+                             design = "AAAAAAAAAAAAAA\nBBBBBBBBBBBBBB\nCCCCCCCCCCDDDD\nEEEEEEEFFFFFFF", heights = c(1.6, 1.6, 5, 2.6)) +
   patchwork::plot_annotation(tag_levels = "A", theme = theme_clear) &
   theme(plot.tag = element_text(face = "bold", size = 14)) & theme_clear
 ggsave(file.path(fig_dir, "supplementary_figure_4_tex_v2.pdf"), fig, width = 8.5, height = 11, useDingbats = FALSE, bg = "transparent")

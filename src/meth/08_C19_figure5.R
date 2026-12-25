@@ -100,17 +100,24 @@ pB <- ggrastr::rasterise(pB, layers = "Point", dpi = 300)
 ##################################################################################
 # C. TF motif cluster enrichment of the top 1,000 DMRs per direction
 ##################################################################################
-lola_db <- RnBeads::loadLolaDbs("/icbb/projects/share/annotations/lolaDB/hg38/")
-keep <- which(lola_db$regionAnno$collection == "TF_motif_clusters")
-lola_db$regionGRL <- lola_db$regionGRL[keep]
-lola_db$regionAnno <- lola_db$regionAnno[keep]
-gr <- makeGRangesFromDataFrame(na.omit(sev))
-ranked <- na.omit(sev)[order(rank)]
-user_sets <- GRangesList(
-  hyper = makeGRangesFromDataFrame(head(ranked[covid > ctrl], 1000)),
-  hypo = makeGRangesFromDataFrame(head(ranked[covid < ctrl], 1000))
-)
-lola <- as.data.table(runLOLA(user_sets, gr, lola_db, cores = threads))
+# LOLA result cached; delete the rds to recompute
+lola_rds <- file.path(repo_dir, "figures/figure5C_lola_top1000_dmrs.rds")
+if (file.exists(lola_rds)) {
+  lola <- readRDS(lola_rds)
+} else {
+  lola_db <- RnBeads::loadLolaDbs("/icbb/projects/share/annotations/lolaDB/hg38/")
+  keep <- which(lola_db$regionAnno$collection == "TF_motif_clusters")
+  lola_db$regionGRL <- lola_db$regionGRL[keep]
+  lola_db$regionAnno <- lola_db$regionAnno[keep]
+  gr <- makeGRangesFromDataFrame(na.omit(sev))
+  ranked <- na.omit(sev)[order(rank)]
+  user_sets <- GRangesList(
+    hyper = makeGRangesFromDataFrame(head(ranked[covid > ctrl], 1000)),
+    hypo = makeGRangesFromDataFrame(head(ranked[covid < ctrl], 1000))
+  )
+  lola <- as.data.table(runLOLA(user_sets, gr, lola_db, cores = threads))
+  saveRDS(lola, lola_rds)
+}
 lola[, name := ifelse(is.na(description) | description == "", sub("\\.bed$", "", filename), description)]
 lola <- lola[is.finite(oddsRatio) & oddsRatio > 0]
 lola[, `:=`(log2OR = ifelse(userSet == "hypo", -1, 1) * log2(oddsRatio), q = -log10(qValue))]
@@ -131,26 +138,43 @@ devs <- do.call(cbind, lapply(c("C19_ctrl", "C19_sev"), function(x) {
 }))
 colnames(devs) <- gsub("Monocyte_|\\.bedGraph", "", colnames(devs))
 devs <- devs[, (grepl("^Ctrl", colnames(devs)) & !colnames(devs) %in% outliers) | colnames(devs) %in% mono_1]
-motifs <- readRDS(paste0(ds_dir, "cvar_motifs_diff_080425.rds"))
-mz <- methylTFR:::computeRowZScore(as.matrix(devs))[motifs, ]
-mgrp <- ifelse(grepl("^Ctrl", colnames(mz)), "Control", "Severe")
-
 cz <- readRDS(paste0(ds_dir, "chromvar_jaspar2020_101224_corrected_zscores.rds"))
 rownames(cz) <- sub(".*_", "", rownames(cz))
-cz <- pmin(pmax(cz[motifs, colnames(cz) != "C19_ctrl_EV08"], -5), 5)  # EV08: only control in processing batch 720
+cz <- pmin(pmax(cz[, colnames(cz) != "C19_ctrl_EV08"], -5), 5)  # EV08: only control in processing batch 720
+
+# top 50 motifs by chromVAR variability across these samples, grouped by direction of change in severe COVID-19
+n_top <- 50
+mstat <- read.csv(file.path(repo_dir, "figures/c19_mono_severe_vs_control_motif_stats.csv"), stringsAsFactors = FALSE)
+shared <- Reduce(intersect, list(mstat$Motif, rownames(cz), rownames(devs)))
+top_var <- names(sort(apply(cz[shared, ], 1, sd), decreasing = TRUE))[seq_len(n_top)]
+dir_levels <- c("Accessibility down\nmethylation up", "Accessibility up\nmethylation down",
+                "Accessibility down\nmethylation down", "Accessibility up\nmethylation up")
+mstat <- mstat %>%
+  dplyr::filter(Motif %in% top_var) %>%
+  dplyr::mutate(direction = paste0("Accessibility ", ifelse(cVAR_diff < 0, "down", "up"),
+                                   "\nmethylation ", ifelse(mTFR_diff > 0, "up", "down")),
+                direction = factor(direction, levels = intersect(dir_levels, direction))) %>%
+  dplyr::arrange(direction, cVAR_diff)
+motifs <- mstat$Motif
+mz <- methylTFR:::computeRowZScore(as.matrix(devs))[motifs, ]
+mgrp <- ifelse(grepl("^Ctrl", colnames(mz)), "Control", "Severe")
+cz <- methylTFR:::computeRowZScore(cz[motifs, ])  # row Z-scores, as for methylTFR
 cgrp <- ifelse(grepl("ctrl", colnames(cz)), "Control", "Severe")
 
 ha <- function(g) HeatmapAnnotation(Exposure = g, col = list(Exposure = cols), show_annotation_name = FALSE,
                                     show_legend = FALSE, simple_anno_size = unit(3, "mm"))
 mtfr_col <- colorRamp2(seq(-4, 4, length.out = 9), muRtools::colpal.cont(9, "cptcity.arendal_temperature"))
-cvar_col <- colorRamp2(c(-2, 0, 3), c("#01665E", "white", "#8C510A"))
+cvar_col <- colorRamp2(c(-2, 0, 2), c("#01665E", "white", "#8C510A"))
 h1 <- Heatmap(mz, name = "methylTFR\nTF Deviation\n(Z-scores)", col = mtfr_col, top_annotation = ha(mgrp),
-              column_split = factor(mgrp, levels = names(cols)), cluster_rows = TRUE, show_row_names = FALSE,
-              show_column_names = FALSE, column_title = NULL, row_dend_side = "left")
+              column_split = factor(mgrp, levels = names(cols)), cluster_column_slices = FALSE, cluster_rows = FALSE, row_split = mstat$direction,
+              row_title_gp = gpar(fontsize = 9), show_row_names = FALSE, show_column_names = FALSE, column_title = NULL)
 h2 <- Heatmap(cz, name = "chromVAR\nTF Deviation\n(Z-scores)", col = cvar_col, top_annotation = ha(cgrp),
-              column_split = factor(cgrp, levels = names(cols)), show_column_names = FALSE, column_title = NULL,
-              row_names_gp = gpar(fontsize = 5, col = ifelse(rownames(cz) %in% highlight, "red", "black")))
+              column_split = factor(cgrp, levels = names(cols)), cluster_column_slices = FALSE, show_column_names = FALSE, column_title = NULL,
+              row_names_gp = gpar(fontsize = 8, col = ifelse(rownames(cz) %in% highlight, "red", "black")))
 exp_lgd <- Legend(labels = names(cols), legend_gp = gpar(fill = cols), title = "Exposure")
+pdf(file.path(repo_dir, "figures/Figure5D_heatmaps.pdf"), width = 9, height = 10)
+draw(h1 + h2, ht_gap = unit(8, "mm"), annotation_legend_list = list(exp_lgd), merge_legend = TRUE)
+dev.off()
 
 ##################################################################################
 # E. Chromatin accessibility and DNA methylation footprints
