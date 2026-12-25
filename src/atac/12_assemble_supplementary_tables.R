@@ -524,7 +524,7 @@ write.csv(fp_stats, file.path(fig_dir, "footprint_motif_stats.csv"), row.names =
 #     log2FC keeps its published meaning, the mean methylation difference severe minus control
 dmr_supp <- read.csv(dmr_csv, stringsAsFactors = FALSE) %>%
   tidyr::separate(region, c("Chromosome", "Start", "End"), sep = "_", convert = TRUE) %>%
-  dplyr::transmute(Chromosome, Start, End, Strand = "*", log2FC = -diff) %>%
+  dplyr::transmute(Chromosome, Start, End, Strand = "*", log2FC = -diff, FDR = fdr) %>%
   dplyr::arrange(Chromosome, Start)
 
 new_content <- list(
