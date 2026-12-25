@@ -142,19 +142,19 @@ cz <- readRDS(paste0(ds_dir, "chromvar_jaspar2020_101224_corrected_zscores.rds")
 rownames(cz) <- sub(".*_", "", rownames(cz))
 cz <- pmin(pmax(cz[, colnames(cz) != "C19_ctrl_EV08"], -5), 5)  # EV08: only control in processing batch 720
 
-# top 50 motifs by chromVAR variability across these samples, grouped by direction of change in severe COVID-19
-n_top <- 50
+# motifs differential (FDR < 0.1) in methylTFR, chromVAR or both, grouped by where they are significant
+fdr <- 0.1
 mstat <- read.csv(file.path(repo_dir, "figures/c19_mono_severe_vs_control_motif_stats.csv"), stringsAsFactors = FALSE)
-shared <- Reduce(intersect, list(mstat$Motif, rownames(cz), rownames(devs)))
-top_var <- names(sort(apply(cz[shared, ], 1, sd), decreasing = TRUE))[seq_len(n_top)]
-dir_levels <- c("Accessibility down\nmethylation up", "Accessibility up\nmethylation down",
-                "Accessibility down\nmethylation down", "Accessibility up\nmethylation up")
+dir_levels <- c("Accessibility down, methylation up", "Accessibility up, methylation down",
+                "Accessibility down, methylation down", "Accessibility up, methylation up")
 mstat <- mstat %>%
-  dplyr::filter(Motif %in% top_var) %>%
-  dplyr::mutate(direction = paste0("Accessibility ", ifelse(cVAR_diff < 0, "down", "up"),
-                                   "\nmethylation ", ifelse(mTFR_diff > 0, "up", "down")),
-                direction = factor(direction, levels = intersect(dir_levels, direction))) %>%
-  dplyr::arrange(direction, cVAR_diff)
+  dplyr::filter(Motif %in% intersect(rownames(cz), rownames(devs)), mTFR_padj < fdr | cVAR_padj < fdr) %>%
+  dplyr::mutate(sig = factor(ifelse(mTFR_padj < fdr & cVAR_padj < fdr, "Both",
+                                    ifelse(mTFR_padj < fdr, "methylTFR", "chromVAR")),
+                             levels = c("Both", "methylTFR", "chromVAR")),
+                direction = factor(paste0("Accessibility ", ifelse(cVAR_diff < 0, "down", "up"),
+                                          ", methylation ", ifelse(mTFR_diff > 0, "up", "down")), levels = dir_levels)) %>%
+  dplyr::arrange(sig, direction, cVAR_diff)
 motifs <- mstat$Motif
 mz <- methylTFR:::computeRowZScore(as.matrix(devs))[motifs, ]
 mgrp <- ifelse(grepl("^Ctrl", colnames(mz)), "Control", "Severe")
@@ -165,12 +165,18 @@ ha <- function(g) HeatmapAnnotation(Exposure = g, col = list(Exposure = cols), s
                                     show_legend = FALSE, simple_anno_size = unit(3, "mm"))
 mtfr_col <- colorRamp2(seq(-4, 4, length.out = 9), muRtools::colpal.cont(9, "cptcity.arendal_temperature"))
 cvar_col <- colorRamp2(c(-2, 0, 2), c("#01665E", "white", "#8C510A"))
-h1 <- Heatmap(mz, name = "methylTFR\nTF Deviation\n(Z-scores)", col = mtfr_col, top_annotation = ha(mgrp),
-              column_split = factor(mgrp, levels = names(cols)), cluster_column_slices = FALSE, cluster_rows = FALSE, row_split = mstat$direction,
-              row_title_gp = gpar(fontsize = 9), show_row_names = FALSE, show_column_names = FALSE, column_title = NULL)
-h2 <- Heatmap(cz, name = "chromVAR\nTF Deviation\n(Z-scores)", col = cvar_col, top_annotation = ha(cgrp),
-              column_split = factor(cgrp, levels = names(cols)), cluster_column_slices = FALSE, show_column_names = FALSE, column_title = NULL,
-              row_names_gp = gpar(fontsize = 8, col = ifelse(rownames(cz) %in% highlight, "red", "black")))
+dir_col <- setNames(c("#B2182B", "#2166AC", "#BDBDBD", "#636363"), dir_levels)
+dir_anno <- rowAnnotation(Direction = mstat$direction, col = list(Direction = dir_col), show_annotation_name = FALSE,
+                          simple_anno_size = unit(3, "mm"), annotation_legend_param = list(Direction = list(title = "Severe vs control")))
+lab_at <- which(rownames(cz) %in% highlight)
+lab_anno <- rowAnnotation(lab = anno_mark(at = lab_at, labels = rownames(cz)[lab_at], labels_gp = gpar(fontsize = 9, col = "red")))
+h1 <- Heatmap(mz, name = "methylTFR\nTF Deviation\n(Z-scores)", col = mtfr_col, top_annotation = ha(mgrp), left_annotation = dir_anno,
+              column_split = factor(mgrp, levels = names(cols)), cluster_column_slices = FALSE, cluster_rows = FALSE,
+              row_split = mstat$sig, row_title_gp = gpar(fontsize = 9), row_gap = unit(1.5, "mm"),
+              show_row_names = FALSE, show_column_names = FALSE, column_title = NULL)
+h2 <- Heatmap(cz, name = "chromVAR\nTF Deviation\n(Z-scores)", col = cvar_col, top_annotation = ha(cgrp), right_annotation = lab_anno,
+              column_split = factor(cgrp, levels = names(cols)), cluster_column_slices = FALSE, show_column_names = FALSE,
+              show_row_names = FALSE, column_title = NULL)
 exp_lgd <- Legend(labels = names(cols), legend_gp = gpar(fill = cols), title = "Exposure")
 pdf(file.path(repo_dir, "figures/Figure5D_heatmaps.pdf"), width = 9, height = 10)
 draw(h1 + h2, ht_gap = unit(8, "mm"), annotation_legend_list = list(exp_lgd), merge_legend = TRUE)

@@ -252,16 +252,59 @@ iw <- getImputeWeights(project)
 exh_genes <- c("PDCD1", "HAVCR2", "TIGIT", "LAG3", "CTLA4", "TOX", "ENTPD1", "CXCL13")
 rm(gsm); gc()
 
-# one plotEmbedding call per matrix, so the imputation runs once for all features
-umap_many <- function(colorBy, names, titles, quant_cut) {
+# one plotEmbedding call per matrix, so the imputation runs once for all features; the UMAPs are redrawn from its
+# data so each shows its name beside a min-max colour bar
+minmax_breaks <- function(lim) {
+  b <- pretty(lim, 3)
+  b <- b[b >= lim[1] & b <= lim[2]]
+  if (length(b) < 2) lim else range(b)
+}
+umap_axis <- function(df) {
+  x0 <- min(df$x); y0 <- min(df$y)
+  dx <- 0.2 * diff(range(df$x)); dy <- 0.2 * diff(range(df$y))
+  list(annotate("segment", x = x0, xend = x0 + dx, y = y0, yend = y0, linewidth = 0.3, arrow = arrow(length = unit(1, "mm"))),
+       annotate("segment", x = x0, xend = x0, y = y0, yend = y0 + dy, linewidth = 0.3, arrow = arrow(length = unit(1, "mm"))),
+       annotate("text", x = x0, y = y0, label = "UMAP 1", hjust = 0, vjust = 1.5, size = 1.8),
+       annotate("text", x = x0, y = y0, label = "UMAP 2", angle = 90, hjust = 0, vjust = -0.7, size = 1.8))
+}
+# ArchR keeps the plotted values in the plot or in its first layer, depending on the ggplot2 version
+plot_df <- function(g) {
+  d <- tryCatch(g@data, error = function(e) NULL)
+  if (!is.data.frame(d)) d <- tryCatch(g$data, error = function(e) NULL)
+  if (!is.data.frame(d)) for (l in g$layers) if (is.data.frame(l$data)) { d <- l$data; break }
+  d
+}
+umap_many <- function(colorBy, names, titles, quant_cut, pal, axis_at) {
   p <- plotEmbedding(ArchRProj = project, colorBy = colorBy, name = names, embedding = "UMAP_HIV",
                      imputeWeights = iw, quantCut = quant_cut, size = 0.15, rastr = TRUE)
   if (inherits(p, "ggplot")) p <- list(p)
   lapply(seq_along(p), function(i) {
-    # ArchR names the colour scale "color", so set its breaks on the scale itself
-    for (sc in p[[i]]$scales$scales) if (any(sc$aesthetics %in% c("colour", "color"))) sc$breaks <- scales::breaks_pretty(n = 2)
-    p[[i]] + labs(title = titles[i], x = NULL, y = NULL) + theme_umap + theme(legend.key.width = unit(2.4, "mm"))
+    df <- plot_df(p[[i]])
+    lim <- range(df$color, na.rm = TRUE)
+    g <- ggplot(df, aes(x, y, colour = color)) +
+      ggrastr::geom_point_rast(size = 0.15, raster.dpi = 300) +
+      scale_colour_gradientn(colours = pal, limits = lim, breaks = minmax_breaks(lim), name = titles[i],
+                             guide = guide_colourbar(ticks = FALSE)) +
+      coord_cartesian(clip = "off") +
+      theme_void(base_size = 7) +
+      theme(aspect.ratio = 1, legend.position = "bottom", legend.title = element_text(size = 6.5), legend.title.position = "left",
+            legend.key.width = unit(1.6, "mm"), legend.key.height = unit(1.6, "mm"),
+            legend.text = element_text(size = 5), legend.margin = margin(0, 0, 0, 0), plot.margin = margin(1, 2, 1, 2)) +
+      theme_clear
+    if (i == axis_at) g <- g + umap_axis(df)
+    g
   })
+}
+umap_key <- function(pal, title) {
+  ggplot(data.frame(x = 0, y = 0, v = c(0, 1)), aes(x, y, colour = v)) +
+    geom_point(alpha = 0) +
+    scale_colour_gradientn(colours = pal, breaks = c(0, 1), labels = c("Min", "Max"), name = title,
+                           guide = guide_colourbar(ticks = FALSE)) +
+    theme_void(base_size = 7) +
+    theme(legend.position = "inside", legend.position.inside = c(0.5, 0.5), legend.title = element_text(size = 7, hjust = 1),
+          legend.title.position = "left", legend.key.width = unit(2.8, "mm"), legend.key.height = unit(2.5, "mm"),
+          legend.text = element_text(size = 6)) +
+    theme_clear
 }
 umap_grid <- function(matrix_name, names, titles, quant_cut) {
   p <- plotEmbedding(ArchRProj = project, colorBy = matrix_name, name = names, embedding = "UMAP_HIV",
@@ -270,17 +313,20 @@ umap_grid <- function(matrix_name, names, titles, quant_cut) {
   p <- lapply(seq_along(p), function(i) p[[i]] + labs(title = titles[i], x = NULL, y = NULL) + theme_umap)
   patchwork::wrap_elements(full = patchwork::wrap_plots(p, ncol = 2))
 }
-umap_genes <- c("FOXP3", "CD4", "CD8A", "CD8B", "TIGIT", "NCAM1", "CTLA4", "ROBO1", "HAVCR2", "ROBO2", "PDCD1",
-                "TOX", "ENTPD1", "CXCL13", "LAG3")
+# lineage genes and the exhaustion signature genes; CTLA4 and HAVCR2 are in Figure 2B
+umap_genes <- c("FOXP3", "CD4", "CD8A", "CD8B", "PDCD1", "TIGIT", "LAG3", "TOX", "ENTPD1", "CXCL13")
 pC <- patchwork::wrap_elements(full = patchwork::wrap_plots(
-  umap_many("GeneScoreMatrix", umap_genes, umap_genes, c(0.01, 0.95)), ncol = 5))
+  c(umap_many("GeneScoreMatrix", umap_genes, umap_genes, c(0.01, 0.95), paletteContinuous("horizonExtra"), axis_at = 6),
+    list(umap_key(paletteContinuous("horizonExtra"), "Gene activity\n(normalized counts)"))),
+  design = "ABCDE\nFGHIJ\nKKKKK", heights = c(1, 1, 0.3)) & theme_clear)
 
 tf_show <- c("FOXP2", "FOXP3", "TBX21", "EOMES")
 motif_z <- grep("^z:", getFeatures(project, useMatrix = "MotifMatrix"), value = TRUE)
 tf_names <- vapply(tf_show, function(tf) grep(paste0("^z:", tf, "_"), motif_z, value = TRUE)[1], character(1))
 pD <- patchwork::wrap_elements(full = patchwork::wrap_plots(
-  c(umap_many("MotifMatrix", unname(tf_names), tf_show, c(0.01, 0.99)), list(patchwork::plot_spacer(), patchwork::plot_spacer())),
-  ncol = 2))
+  c(umap_many("MotifMatrix", unname(tf_names), tf_show, c(0.01, 0.99), paletteContinuous("solarExtra"), axis_at = 3),
+    list(umap_key(paletteContinuous("solarExtra"), "TF motif activity\n(chromVAR deviations)"))),
+  design = "AB\nCD\nEE", heights = c(1, 1, 0.3)) & theme_clear)
 
 # E: donor composition of each subcluster
 donor_comp <- read.csv(file.path(fig_dir, "hiv_cluster_donor_composition.csv"), stringsAsFactors = FALSE)
@@ -363,7 +409,7 @@ pA <- ggplot(mapping = aes(x = Group, y = Activity)) +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 
 fig <- patchwork::wrap_plots(A = pA, B = pB, C = pC, D = pD, E = pE, F = pF,
-                             design = "AAAAAAAAAAAAAA\nBBBBBBBBBBBBBB\nCCCCCCCCCCDDDD\nEEEEEEEFFFFFFF", heights = c(1.6, 1.6, 5, 2.6)) +
+                             design = "AAAAAAAAAAAAAA\nBBBBBBBBBBBBBB\nCCCCCCCCCCDDDD\nEEEEEEEFFFFFFF", heights = c(1.6, 1.6, 3.8, 2.6)) +
   patchwork::plot_annotation(tag_levels = "A", theme = theme_clear) &
   theme(plot.tag = element_text(face = "bold", size = 14)) & theme_clear
 ggsave(file.path(fig_dir, "supplementary_figure_4_tex_v2.pdf"), fig, width = 8.5, height = 11, useDingbats = FALSE, bg = "transparent")
